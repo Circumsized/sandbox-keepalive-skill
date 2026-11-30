@@ -315,17 +315,19 @@ systemctl status cue-keepalive
 ### 5.3 根因
 
 沙箱会周期性做 **checkpoint 快照**，向整个 cgroup 广播 SIGTERM。
-而 systemd 的 `Restart=always` 默认**不把「被 SIGTERM 干净终止」视为失败**，
-所以它不重启 → 每做一次快照，保活服务就躺平一次。
+systemd 的 `Restart=always` 对干净退出和异常退出都会重启，因此 SIGTERM 本身不会阻止重启；
+若服务是被 `systemctl stop` 主动停止，则不会自动重启。
 
 ### 5.4 正确姿势
 
 ```ini
 [Service]
 Restart=always
-RestartForceExitStatus=SIGTERM    # 关键：让 SIGTERM 也触发重启
 RestartSec=10
 ```
+
+`RestartForceExitStatus=SIGTERM` 在 `Restart=always` 下冗余；只有使用 `Restart=on-failure` 等
+不会因干净退出而重启的模式时，才需要 Force 列表。
 
 ---
 

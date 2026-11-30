@@ -1,1010 +1,281 @@
-# 保活策略分类与可操作教程帖收录（STRATEGIES_AND_TUTORIALS）
+# 保活策略、平台判据与可操作教程（STRATEGIES_AND_TUTORIALS）
 
-> **本文档定位**：收录「具体可落地的教程帖 + 保活策略/平台回收策略方法论分类」。
-> 面向的是"我已经知道有保活这回事，现在告诉我**到底怎么做、平台怎么判、有哪些坑**"的读者。
->
-> **三方参考文档分工**（配合阅读，不要只看一篇）：
->
-> | 文件 | 定位 | 回答的问题 | 内容形态 |
-> |---|---|---|---|
-> | `REFERENCES.md` | 官方权威文档 | 「机制是什么、官方怎么设计」 | kernel.org / systemd / man7 / CRIU / Mandiant / LWN + 厂商官方文档 |
-> | `COMMUNITY_SOURCES.md` | 社区深度长文 | 「一线的人怎么做的、踩了什么坑」 | 逆向实战帖、协议还原记录、含反汇编/抓包证据链的长文 |
-> | **`STRATEGIES_AND_TUTORIALS.md`（本文）** | **可操作教程帖 + 策略分类** | **「具体怎么落地、平台怎么回收、我该选哪条路」** | **按平台分类的完整教程帖 + 6 大保活策略方法论 + 平台回收判据汇总** |
->
-> 三者关系：`REFERENCES.md` 给机制地基，`COMMUNITY_SOURCES.md` 给逆向深度，
-> 本文给**可照做的操作路径和决策框架**。同一个平台（如 Instabox）可能同时出现在三个文件里，
-> 但角度不同：官方文档讲 `auto-pause` 参数，社区长文讲逆向 `activity-lease` 接口，
-> 本文讲「三种保活方法完整代码 + 8 小时上限阶梯冷却怎么绕」。
->
-> **收录标准**：
-> 1. 真实存在——URL 经检索/抓取验证（2026-11-30 首轮；**2026-12-01 二轮逐条 curl 复核**）；
-> 2. **必须是具体、完整、可直接阅读的文章或教程帖 URL——禁止只写域名，禁止首页/栏目页/网站导航**；
-> 3. 有可操作细节——完整代码 / 具体参数 / 实测数据 / 明确结论，不是"去官网看看"式水文；
-> 4. 侧重专业逆向圈（看雪、吾爱破解、FreeBuf）与 VPS/免费云圈（linux.do、NodeSeek、V2EX、nodeloc、Hostloc、华为云社区）；
-> 5. **每条标注证据等级 T1–T4 与核验状态**（✅ 实读 / ⚠️ 可达未读正文 / ❌ 不可读），
->    论坛页有 Cloudflare 盾/需登录的如实标注，不假装已读。
->
-> **技术深度分级**：
-> - ★★★ = 含内部接口/协议级细节，或完整可运行代码 + 实测数据 + 边界条件；
-> - ★★ = 步骤完整可照做，但深度一般或缺少边界分析；
-> - ★ = 入门级/步骤略/结论存疑（仅作索引，不推荐照抄）。
->
-> **证据等级（与 SKILL.md §2.6 统一）**：**T1** 平台官方原文/官方人员表态 ·
-> **T2** 一手实测（有日志/数据/可复现）· **T3** 一手经验（无对照、平台有时未点名）·
-> **T4** 二手汇编转述。**社区文章一律不得当平台规则用**；与官方冲突时以官方为准，
-> 并在条目里记录冲突（本文件已在 serv00 / OCI / 华为云 相关条目执行）。
->
-> ⚠️ **合规提示**：保活脚本过度制造负载可能违反平台 TOS（本文多处来源明确警告）。
-> 本文仅供理解平台机制与合法合规的资源使用，不鼓励滥用免费额度或规避合理的风控。
+> **定位**：把 `REFERENCES.md` 的官方机制与 `COMMUNITY_SOURCES.md` 的社区实战转成可执行决策。
+> **来源纪律**：只引用具体文章/文档/帖子 URL；禁止首页、栏目页、导航页。GitHub 仓库是本文件的代码工件，不是文章引用。
+> 核验日期：2026-12-01。平台规则会变，部署前必须复核官方文档与当前账号配额。
 
----
+## 一、先记住三条原则
 
-## 目录
+1. **先查官方开关**：能用 `auto_stop_machines="off"` 或付费 always-on，就不要逆向或造负载。
+2. **判据必须对齐**：平台看 CPU P95，刷网络通常无用；平台看连接活跃，CPU 负载也未必有用。
+3. **硬上限独立于闲置判定**：租约能防 idle pause，不一定能突破 max-run、冷却、账号封禁或配额。
 
-1. [常见保活策略分类（6 大类）](#一常见保活策略分类6-大类)
-2. [平台回收策略（各平台如何判定闲置/回收）](#二平台回收策略各平台如何判定闲置回收)
-3. [具体可操作教程帖收录（按平台分类）](#三具体可操作教程帖收录按平台分类)
-4. [逆向方法论套用参考](#四逆向方法论套用参考)
-5. [GitHub 仓库收录](#五github-仓库收录)
-6. [策略选型决策表](#六策略选型决策表)
-7. [通用避坑清单](#七通用避坑清单)
-8. [数据保全与恢复（保活不能替代备份）](#八数据保全与恢复保活不能替代备份)
+## 二、六类保活策略
 
----
+| 策略 | 操纵的信号 | 代表平台/实现 | 关键边界 |
+|---|---|---|---|
+| **官方配置派** | 平台配置 | Fly.io；Render 付费档 | 首选；常驻仍可能计费 |
+| **接口续租派** | 控制面状态租约 | Manus `keep-awake.sock`；Instabox `activity-leases` | 区分官方 API 与逆向私有接口；租约不延长 max-run |
+| **造真实/随机负载派** | CPU/内存/网络/磁盘指标 | OCI；`ocikeeplive` | 判据对齐、随机化、限幅；不是越高越好 |
+| **活跃连接保活派** | WebSocket/SSH/VNC/隧道连接 | Render；Segfault | 只解决连接层；平台不看连接时无效 |
+| **外部触发执行派** | 外部 HTTP/SSH 触发内部动作 | serv00 `/daemon`、Worker 补 cron、青龙 WebSSH | 触发源外置；端点鉴权、限流、脱敏 |
+| **账号登录/签到续期派** | 账号登录活跃度 | serv00 面板登录、SSH 登录 | 与进程保活两层；90 天规则有官方口径冲突 |
 
-## 一、常见保活策略分类（6 大类）
+**不把“网络层 NAT keepalive”混同于平台保活**：WireGuard `PersistentKeepalive` 只刷新 NAT/隧道映射，不证明平台不会回收实例。
 
-> 保活的核心命题只有一个：**平台用什么信号判定"这个实例没人用"，我就伪造/增强这个信号。**
-> 6 大类策略的本质区别在于**伪造的是哪个层面的信号**——是内部接口状态、计算资源占用、
-> 账号活跃度、HTTP 可达性、网络层心跳，还是干脆不用伪造、直接改官方配置。
-> 选错层面是新手最常见的失败原因（例如平台看 CPU 你却去刷流量）。
+## 三、平台判据速查
 
-### 1.1 真·逆向派：挖内部接口/协议续租 ★★★
+### 3.1 Instabox 免费档（官方 API，不是逆向）
 
-**原理**：平台暂停/回收实例，本质是控制面做了一个决策。控制面一定有内部 API 或 Unix socket
-在传递"这个实例还活跃"的状态。逆向派不去伪造资源占用，而是**直接找到并调用这个状态接口**，
-用合法的租约/心跳把实例"钉"在活跃态。
+| 项目 | 现行规则 |
+|---|---|
+| idle | 免费档固定 1800 秒，用户不能改成 0 |
+| 空闲信号 | coding agent 工作、终端/SSH 流量、桌面输入、公网端口请求、CPU 负载等 |
+| Activity Lease | `PUT /v1/machines/{id}/activity-leases/{leaseID}` 申请/续租；`DELETE` 释放；文档业务范围 TTL 30–3600 秒；OpenAPI `ttlSeconds` 默认 300，0 或省略时使用 300 秒 |
+| GET 查询租约 | 官方 OpenAPI 未声明；无鉴权探针返回 404，**不要写成已支持** |
+| max-run | 每轮从 120 分钟开始；最近 30 分钟真实使用 ≥5 分钟则 +120，1–4 分钟则 +30，0 分钟不延长；最多 480 分钟 |
+| 租约与 max-run | 租约和 wake 调用只防 idle pause，**不计为 max-run 真实使用** |
+| 阶梯冷却 | 第 1 次 5–20 分钟；第 2 次 60–75；第 3 次起 120–135 |
+| 409 | `machine_cooldown` 等待 `Retry-After`；`operation_conflict` 等当前操作；`machine_not_running` 需 resume/start |
+| Public Port 唤醒 | 请求最多等待 45 秒；仍未恢复才返回 `503 + Retry-After`；手动 stop/pause 不自动唤醒 |
 
-**这是 6 大类里技术含量最高、也最接近本项目 SKILL.md 主线（沙箱回收逆向）的一类。**
+官方来源：<https://instabox.sh/docs/machines/auto-pause>、<https://instabox.sh/docs/account/limits>、<https://instabox.sh/docs/reference/errors>、<https://api.instabox.sh/v1/openapi.json>。
 
-**代表实现**：
-
-| 平台 | 逆向成果 | 机制 |
-|---|---|---|
-| **Instabox** | `activity-lease` 接口 | `PUT /v1/machines/{id}/activity-leases/{taskId}` + `X-API-Key` 鉴权，TTL 30~3600 秒可续；持有有效租约即不判闲置 |
-| **Manus** | `keep-awake.sock` | Unix socket 心跳，详见 `CASE_STUDY_MANUS.md` |
-| **天翼云电脑** | 协议级保活 | 见 `COMMUNITY_SOURCES.md` A9（leleji/CtYun） |
-| **移动云电脑** | 协议级保活 | 见 `COMMUNITY_SOURCES.md` A10（NodeSeek） |
-
-**Instabox activity-lease 实操细节**（来自 host.laowei8.com 教程，★★★）：
+**可运行的最小续租示例**（修正了社区文章中的 `X-API-Key: ***` bug）：
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
-MACHINE_ID="m_你的机器ID"
-API_KEY="ibk_你的API密钥"
-TASK_ID="keepalive-1"
-BASE_URL="https://api.instabox.sh/v1/machines/${MACHINE_ID}/activity-leases/${TASK_ID}"
+: "${INSTABOX_API_KEY:?set INSTABOX_API_KEY}"
+: "${MACHINE_ID:?set MACHINE_ID}"
+TASK_ID="${TASK_ID:-keepalive-1}"
+TTL="${TTL:-1800}"
+URL="https://api.instabox.sh/v1/machines/${MACHINE_ID}/activity-leases/${TASK_ID}"
 
-if [ "${1:-}" = "--release" ]; then
-  curl -sS -X DELETE "${BASE_URL}" -H "X-API-Key: ***"   # 释放租约，允许无冷却休眠
-  exit 0
-fi
-
-# 申请或续约 1800 秒租约（接口允许范围 30~3600 秒）
-curl -sS -w "\n%{http_code}" -X PUT "${BASE_URL}" \
-  -H "X-API-Key: ***" -H "Content-Type: application/json" \
-  -d '{"ttlSeconds": 1800}'
+RESP=$(curl -sS -w '\n%{http_code}' -X PUT "$URL" \
+  -H "X-API-Key: ${INSTABOX_API_KEY}" \
+  -H 'Content-Type: application/json' \
+  -d "{\"ttlSeconds\":${TTL}}")
+CODE=$(printf '%s\n' "$RESP" | tail -n1)
+BODY=$(printf '%s\n' "$RESP" | sed '$d')
+case "$CODE" in
+  200|201) echo "renewed: $BODY" ;;
+  409)
+    ERROR_CODE=$(printf '%s' "$BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("error",{}).get("code",""))' 2>/dev/null || true)
+    case "$ERROR_CODE" in
+      machine_cooldown) echo "cooldown; honor Retry-After/retryAfterSeconds: $BODY" >&2; exit 75 ;;
+      operation_conflict) echo "operation in progress; retry later: $BODY" >&2; exit 75 ;;
+      machine_not_running) echo "machine not running; resume/start first: $BODY" >&2; exit 77 ;;
+      max_run_disabled) echo "max-run disabled; set maxRunMinutes: $BODY" >&2; exit 78 ;;
+      *) echo "unknown 409: $BODY" >&2; exit 1 ;;
+    esac ;;
+  *) echo "HTTP $CODE: $BODY" >&2; exit 1 ;;
+esac
 ```
 
-**关键工程细节**（这正是逆向派的价值所在）：
-- `GET` 查租约状态、`PUT` 续租、`DELETE` 释放——RESTful 三件套，鉴权走 `X-API-Key` 请求头；
-- **必须处理 `409 machine_cooldown`**：撞上 8 小时上限的冷却期或正在唤醒中会返回 409，
-  正确做法是打印返回信息后正常退出，**绝不死循环重试**（死循环会加重风控）；
-- 租约**只能阻止"30 分钟闲置暂停"，无法突破单次 480 分钟运行上限**——
-  这是逆向派最容易踩的坑：以为拿到接口就一劳永逸，实际还有一个硬性时长上限在后面。
+> 纯租约方案可能先撞 120 分钟初始 max-run；需要持续真实使用时，应确保命令/文件/端口/终端/CPU 活动，并按官方规则观察 `maxRunMinutes` 与 `cooldownUntil`。
 
-**适用平台**：有明确控制面 API 且鉴权可获取的平台（Instabox、Manus、各云电脑）。
-**优点**：精准、开销极低（一次 HTTP 请求 vs 持续跑 CPU）、不污染业务、可分时段精细控制。
-**缺点**：门槛最高，需要抓包/反编译/读前端 JS；接口无官方承诺，**厂商一改就失效**；
-鉴权密钥泄露风险（密钥=机器生命周期控制权）。
-**代表来源**：
-- host.laowei8.com 教程（T2，教程作者实测转述；2026-12-01 核验 ✅ 200，标题一致）；
-- 微信公众号长文（T8，逆向发现过程；⚠️ 链接可达但返回反爬壳页，正文需微信内打开，可能失效）；
-- `CASE_STUDY_MANUS.md`（T2，本项目自有案例）。
-**口径提醒**：租约 TTL 两个来源说法不同——laowei8 教程称接口范围 **30–3600 秒**，
-微信文称 **TTL 900 秒**；以你实际抓到的接口响应为准（对照 §2.3 的错误码收敛法自行验证）。
+### 3.2 Oracle Cloud Always Free
 
----
-
-### 1.2 造负载派：对抗闲置回收检测 ★★
-
-**原理**：平台判定闲置看的是**计算资源占用**（CPU/内存/网络），那就周期性制造真实负载，
-让指标始终高于回收阈值。这是最古老、最普及、门槛最低的一类，也是**最容易被过度使用**的一类。
-
-**⚠️ 第一原则：判据要对齐。平台看 CPU 你就必须造 CPU，造流量没用。**
-下面这段来自一篇免费容器保活手记（作者是资深运维，把「判据对齐」讲得极透）。
-**注意：该手记未点名平台、为单一作者单一环境经验（T3）——观点可作假设，不可当平台规则**；
-原文 <https://bbs.huaweicloud.cn/blogs/522722>（2026-12-01 核验 ✅ 200，标题一致）：
-
-> 流量太容易造假了。平台自己的健康检查会定期打过来，监控探针会定期打过来，
-> 公网上的扫描器也会时不时扫过来。这些都会产生流量，但没有一次是真实的使用。
-> 按流量判，一个常年没人用的容器也可能看起来"很忙"；反过来，一个正在跑定时任务的容器，
-> 对外可能一个请求都没有，按流量判它就是"闲的"。
-> **真正能说明容器在干活的，是 CPU。** 判定口径必须和平台的回收口径对齐。
-
-**代表实现 A：甲骨文 CPU 保活（推荐方案，★★★）**——来自《甲骨文云 Always Free 完全指南》第十章：
-
-```bash
-#!/bin/bash
-# /opt/keepalive.sh —— 每小时跑一次，制造 5 分钟 CPU 活动
-while true; do
-  sleep $((RANDOM % 3600))        # 随机延迟，避免被模式识别
-  timeout 300 yes > /dev/null 2>&1 # 5 分钟单核满载
-  sleep 3600
-done
-# crontab: @reboot /opt/keepalive.sh &
-```
-
-**代表实现 B：网络保活**（制造下行流量）：
-```bash
-while true; do
-  curl -s -o /dev/null https://speed.cloudflare.com/__down?bytes=10000000
-  sleep 1800   # 每 30 分钟一次
-done
-```
-
-**代表实现 C：内存保活（A1 专用）**——持有超过阈值比例的内存：
-```bash
-python3 -c "
-import time
-data = bytearray(5 * 1024 * 1024 * 1024)  # 5GB，占 24GB 的 20%+
-while True: time.sleep(3600)
-"
-```
-
-**代表实现 D：PID 闭环控制（ocikeeplive，★★★）**——这是造负载派的工程化巅峰，
-不是傻跑 `yes`，而是**用 psutil 每 1.5 秒采样，把 CPU 闭环控制在目标值附近**：
-- CPU 达 75% 触发熔断（防止持续 100% 触发其他风控）；
-- 内存达 10% 触发熔断；
-- PID 控制器根据采样值动态调整负载强度，稳定在"高于回收阈值但远低于风控阈值"的窄带内。
-
-**代表实现 E：Bash 轻量模拟（tbr8.org，★★）**——周期性模拟 CPU/磁盘/网络三类活动。
-**该来源明确警告：活动量过大可能违反 TOS，被判定为滥用。** 这是造负载派的通病。
-
-**造负载派的三条注意事项**（甲骨文指南原文）：
-
-| 要点 | 说明 |
+| 项目 | 现行规则 |
 |---|---|
-| 随机化 | 固定模式可能被模式识别，务必加入随机延迟 |
-| 不要过度 | 持续 100% CPU 反而可能触发其他限制/风控 |
-| 组合策略 | CPU + 网络双保险最稳 |
-| 监控 | 用平台免费 Monitoring 服务看自己的指标，别盲跑 |
-| 备用 | 重要数据定期备份，保活不是备份的替代品 |
+| 观察窗口 | 7 天 |
+| CPU | 第 95 百分位数 `<20%` |
+| 网络 | `<20%`；官方未说明聚合方式 |
+| 内存 | `<20%`，**仅 A1**；AMD `VM.Standard.E2.1.Micro` 不看内存 |
+| 条件关系 | 三项同时成立（A1 三项；Micro 两项） |
+| 当前 A1 配额 | 2 OCPU / 12 GB；旧帖 4C24G 已过时 |
+| 后果 | 可能被回收；官方未细化具体动作，以通知与实例状态为准 |
 
-**适用平台**：甲骨文 OCI、华为云免费容器、任何"看资源占用判回收"的平台。
-**优点**：门槛极低、不依赖内部接口、平台改版不影响（回收逻辑通常很稳定）、通用性强。
-**缺点**：**持续消耗算力（这与"免费资源跑轻量业务"的初衷相悖）**；可能违反 TOS；
-纯 `yes` 死循环式保活粗糙且浪费；无法突破硬性时长上限（如 Instabox 8 小时）。
-**代表来源**：甲骨文 Always Free 指南第十章、ocikeeplive、华为云保活手记、tbr8.org Bash 教程。
+官方来源：<https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm>。
 
----
+**工程注意事项**：
+- P95 不是平均值；多核实例上“单核忙几分钟”可能无法改变整机 P95。
+- 网络脚本可能浪费大量出站流量；先算带宽归一化后的真实利用率。
+- 1 GB Micro 上照抄 `-m 2` 会 OOM。
+- 挖矿违反 Oracle AUP，不能作为保活方案。
+- 实例回收 ≠ 账号封禁；刷 CPU 不能解决支付、身份或 AUP 风控。
 
-### 1.3 SSH 登录续期派：定时登录防封号 ★★
+### 3.3 Serv00 与 CT8（政策与实现分开）
 
-**原理**：这类平台的风控**不看实例内资源，看账号活跃度**——"你多久没登录了"。
+**Serv00 政策口径冲突必须保留**：
+- Terms §13 写明：90 天未通过 DevilWEB 或 SSH 面板正当登录，账号将被自动移除且数据不可恢复：<https://www.serv00.com/terms-of-service>
+- 官方论坛管理员回复不检查账号登录活跃度、也无计划这样做：<https://forum.serv00.com/d/2401-confused-about-inactivity-policy-please-clarify>
 
-**⚠️ 2026-12-01 复核修正：serv00 的「90 天不登录封号」不再成立为当前事实。**
-流传最广的「90 天不登录封号」与**官方论坛表态冲突**：2025-01-30 官方论坛管理员回复
-「不检查账户登录活跃度，也无此计划」，并称账号上的 10 年期限字段未来会移除或替换
-（核验与转述见 `COMMUNITY_SOURCES.md` A20 / <https://www.nodeloc.com/t/39012>，T1）。
-因此：
-- 把「90 天登录续期」当**历史传闻/待证**，不要当当前规则；
-- serv00 的保活重心回到**进程/服务层被平台清理**（A21/A22 的一手记录，T3）；
-- 「定时 SSH 登录 + 外部触发」作为**通用模式**仍成立——但先按 §2.6 确认平台封的是
-  账号还是进程，别把旧攻略当默认前提。
+因此不能断言当前必然执行，也不能删去条款风险。**上述官方证据仅覆盖 Serv00；未找到 CT8 官方对应条款，不得外推。**
 
-策略本身是**定时用 SSH 免密登录一次**，让平台记录到一次真实的账号活跃事件（对仍有
-账号活跃要求的平台），顺带用 pm2/进程守护恢复业务。
+**两种机制分开处理**：
+1. **进程层**：pm2/Node/Passenger 进程可能死亡或被用户软件修改 → 外部 HTTP/SSH 触发重启，或外部检查并重建 cron。
+2. **账号层**：面板/SSH 登录活跃度 → Worker 登录面板、青龙 WebSSH、外部 SSH 登录。
 
-**这与造负载派有本质区别**：造负载派伪造的是"实例在干活"，登录续期派伪造的是"用户还活着"。
-后者开销趋近于零（一次 SSH 握手），但**只能保账号，不能保实例内进程**——
-所以 serv00 生态里通常是**登录续期 + 进程保活双管齐下**。
-
-**代表实现：siiway/serv00-daemon**（★★★）
-- **SSH 免密登录续期**：配置公钥后，用 cron-job.org 等外部定时服务定时触发 SSH 登录；
-- **pm2 进程保活**：登录后顺带用 pm2 拉起/守护业务进程。
-- Linux DO 有完整部署教程（见第三节 serv00 分类）。
-
-**外部触发而非本机 cron 的原因**（这是 SSH 续期派的关键工程细节）：
-serv00 的内部 cron 和 pm2 **会被系统定期清理**（见 1.4 节的踩坑记录），
-所以定时触发源必须放在**平台外部**（cron-job.org、Cloudflare Worker、Hugging Face），
-外部连接进来执行命令，而不是依赖机器内部的自启动机制。
-
-**适用平台**：serv00、CT8 等免费虚拟主机（"不登录就回收账号"型风控）。
-**优点**：开销几乎为零、不消耗算力、不违反"造负载"类 TOS 风险、同时能顺带守护进程。
-**缺点**：只解决账号层，实例内进程仍需另外保活；SSH 私钥管理有安全风险；
-**GitHub Actions 做定时登录会被封号**（见下方踩坑）。
-**代表来源**：siiway/serv00-daemon、linux.do/t/topic/491153、cf-sb00-alive README。
-
-**⚠️ 重磅踩坑：GitHub Actions 保活会封号（社区声称，T3，未见官方确认）**
-linux.do/t/topic/180293 明确指出：**之前用 GitHub Actions 部署 serv00 保活的，会被封账号，建议停用。**
-帖子给出的解释是：平台能识别来自 GitHub Actions runner 的异常登录模式（大量同源 IP、
-固定时间间隔、无真实浏览器指纹）。**这条教训适用于所有"用第三方 CI 做定时触发"的方案**——
-定时触发源应选 cron-job.org、Cloudflare Worker Cron 等更接近真实访问的模式。
-（来源为社区帖，官方未公开确认；引用时按 T3 对待——想保守就避开 CI runner 触发。）
-
----
-
-### 1.4 网页保活派：外部定时访问 URL 执行命令 ★★★（serv00 当前主流）
-
-**原理**：在实例上部署一个**带保活逻辑的 HTTP 端点**，再用外部定时服务定期访问这个 URL，
-访问即触发保活命令。本质是把"保活"做成一个 Web 服务，用外部 HTTP 请求当触发器。
-
-**为什么这是 serv00 当前主流？因为它同时解决了 serv00 的三个痛点**：
-1. **内部 cron/pm2 会被清理** → 外部 HTTP 访问不受平台内部清理影响；
-2. **GitHub Actions 会封号** → Cloudflare Worker 是无服务器 HTTP 调用，不是 CI runner 登录；
-3. **频繁 cron SSH 登录有风控风险** → 一次 HTTP GET 比一次 SSH 登录更像正常流量，且带可视化面板可控。
-
-**完整踩坑演进链（这条链是 serv00 保活的精华，务必理解）**：
+**推荐架构**：
 
 ```
-① 用 pm2 在 serv00 内部保活进程
-      ↓ 平台定期清理 pm2 进程
-② 写 restart.sh + 内部 cron 定时重启
-      ↓ 内部 cron 也被清理，restart.sh 跑不起来
-③ 改用外部连接（Hugging Face / cron-job.org）定时 SSH 进来执行 restart.sh
-      ↓ GitHub Actions 类方案被封号 / 频繁 SSH 登录有风险
-④ 改用 Cloudflare Worker 定时访问一个 Web 端点，端点内执行保活命令
-      ↓ 需要可观测性
-⑤ Cloudflare Worker + 可视化面板（前端状态展示 + 手动执行按钮 + 电报通知）
+外部调度（Cloudflare Worker / cron-job.org / 青龙 / 自有 VPS）
+        │ HTTPS 或 SSH（鉴权、限流、脱敏）
+        ▼
+serv00 上的受保护端点或 SSH 账号
+        ├─ 检查并重启业务进程
+        ├─ 检查并重建 cron
+        └─ 登录面板/SSH 记录账号活跃
 ```
 
-来源：linux.do/t/topic/165552（①②③ 演进）、linux.do/t/topic/181957 + nodeloc/t/topic/26921（④⑤）。
+**不要做的事**：
+- 不要把密码写进脚本、URL、日志或公开仓库。
+- 不要假设 GitHub Actions 定时任务永远运行；公开仓库 60 天无活动会禁用 schedule。
+- 不要运行 serv00 ToS 禁止的代理/VPN/隧道/AList/哪吒等；同一用户多账号也违反 ToS。
+- CT8 的 90 天账号规则没有本次可核验的官方来源，只能按社区实现记录，不能套用 Serv00 政策。
 
-**代表实现：Cloudflare Worker 保活 + 可视化面板**（★★★）
-- Cloudflare Worker 免费版每天 10 万次调用额度，配 Cron Trigger 定时触发；
-- **建议保活间隔填 4~12 小时**（不是越频繁越好——频繁触发反而像异常流量）；
-- 前端可视化面板：显示上次保活时间、成功/失败、手动触发按钮；
-- 可接入电报（Telegram）通知，保活失败即时告警；
-- 部分方案接入 WxPusher 推送（nodeloc/t/topic/289208）。
+**Serv00 Passenger 补充**：NodeSeek <https://www.nodeseek.com/post-294529-1> 与 Gist <https://gist.github.com/iamspark1e/daef45c52772674bb745cd2a30de8f1a> 展示 Apache + Passenger 懒启动：访问页面唤醒 Node.js，再检查目标进程。`mv public static` 用于避免静态 `index.html` 优先。该案例本质是代理保活，触及 ToS 禁止用途；只借用机制，不推荐照搬。
 
-**适用平台**：serv00、CT8 等支持跑 Web 服务的免费主机。
-**优点**：绕过内部进程清理、触发源在平台外不可被清理、开销低、可观测、可多账号统一管理。
-**缺点**：需要在实例上多跑一个 Web 服务（本身也可能被清理，需配合进程守护）；
-依赖外部定时服务的可靠性；URL 若无鉴权会被滥用（务必加 token）。
-**代表来源**：linux.do/t/topic/181957、nodeloc/t/topic/26921、QWsudo/serv00-keepalive、ryty1/serv00-save-me。
+### 3.4 Segfault（活跃连接保活派）
 
----
+官方 FAQ：<https://www.thc.org/segfault/faq/>。
 
-### 1.5 网络层保活：WireGuard / NAT keepalive ★★
+- 保持登录/活跃连接时服务器持续运行。
+- 无 tmux/screen shell 且 1.5 天无人登录时才可能 auto-shutdown。
+- `/sec` 数据不因关机删除；30+ 天未登录可能清理；TOKEN 用户豁免 timeout。
+- 教程：<https://hackmd.io/@sondt/vps-kali-linux-for-free>；NodeLoc 实战：<https://www.nodeloc.com/t/topic/53676>。
 
-**原理**：不伪造任何应用层信号，而是在**网络层维持一条不中断的连接**，
-通过周期性 keepalive 包防止 NAT 映射超时、保持隧道常通。
-这一类**不是为了对抗平台回收，而是为了保证网络链路本身不断**——
-但在某些场景下（实例间组网、内网穿透）它是保活链路的关键一环。
+**边界**：这是 Segfault 官方规则，不能外推到 serv00/CT8；GitHub Actions 教程示例关闭主机密钥校验并把 SECRET 写入 workflow，需重写。
 
-**代表机制**：
-- **WireGuard `PersistentKeepalive`**：在 peer 配置里设 `PersistentKeepalive = 25`，
-  每 25 秒发一个 keepalive 包穿透 NAT，维持 UDP 映射不超时；
-- **NAT 保活**：定期向对端发小包，刷新 NAT 表项。
+### 3.5 华为云免费容器（仅作者经验）
 
-**适用场景**：VPS 之间组网、内网穿透、需要稳定隧道的服务（如 yutian81/Keepalive 的
-五协议节点保活本质上也依赖链路稳定）。
-**优点**：极低开销（25 秒一个空包）、标准协议、不触碰应用层、不违反 TOS。
-**缺点**：**只保链路不保实例**——链路通着，实例照样可能因为"没 CPU 活动"被回收；
-对"防止平台回收实例"这个目标帮助有限。
-**代表来源**：lemmy.world/post/40916890（**实抓核对：本文是 JS 渲染页，只返回
-  "Enable JavaScript and cookies"，无法抓取正文**；标题显示是"VPN over reverse proxy
-  without docker"，主体是 VPN 反代组网提问，**不是对平台判定逻辑的逆向**，也不是专门的
-  WireGuard keepalive 讨论）。仅作**网络层保活**的代表来源索引，供读者自行核对。
+《免费容器保活手记》提出“CPU 作为闲置代理、平台 exec 每 25 分钟、停机窗口不硬扛”，但未给出具体产品、阈值、日志或代码。
 
----
+可用结论只有方法论：**判据对齐、触发源外置、频率留余量、单次失败静默**。不能把“只看 CPU”或“25 分钟足够”写成华为云官方规则。
 
-### 1.6 官方配置开关：不用逆向 ★★★（首选，能不逆向就不逆向）
+### 3.6 Fly.io / Render
 
-**原理**：**有些平台根本不需要保活技巧，官方就提供了关闭自动休眠的开关。**
-逆向派和造负载派的全部努力，在这类平台上是**完全多余**的。
-**工程第一原则：能用官方配置解决，就不要逆向、不要造负载。** 先查官方文档，再动手。
+**Fly.io 正确配置**：
 
-**代表实现 A：Fly.io**（T1，官方开关）——改 `fly.toml`：
+```toml
+# 所有 Machine 持续运行
+[http_service]
+  internal_port = 8080
+  auto_stop_machines = "off"
+  auto_start_machines = false
+```
+
+若只要求主区域至少 N 台运行：
 
 ```toml
 [http_service]
-  auto_stop_machines = false        # 可选 off / stop / suspend
+  internal_port = 8080
+  auto_stop_machines = "stop" # 或 "suspend"
   auto_start_machines = true
-  min_machines_running = 1          # 注意：仅当 auto_stop 为 stop/suspend 时生效，且仅主区域
+  min_machines_running = 1
 ```
 
-来源（官方原文，2026-12-01 核验 ✅）：
-<https://docs.fly.io/launch/autostop-autostart> · <https://docs.fly.io/reference/suspend-resume> ·
-计费：<https://docs.fly.io/about/billing> · <https://docs.fly.io/about/pricing>
-（启动中按秒计费；停止/挂起仅计 rootfs；卷无论机器状态均计费）。
-社区教程 dev.to（T3）对 `min_machines_running` 的解释**与官方不一致**（它没提
-「仅在 stop/suspend 生效」这一前提）——引用以官方页为准。
+`min_machines_running` 在 `auto_stop_machines="off"` 时不起作用；DEV 教程把它写成“确保至少一台”不够准确。
 
-**代表实现 B：Render 免费档**（T3，社区单篇经验；官方 15 分钟规则本轮未获官方原文）——
-社区做法是外部定时发请求保活，但有**一个极易踩的坑**：
+**Render**：Free web service 15 分钟无 inbound traffic 会 spin down；HTTP 请求和 WebSocket messages 都算 traffic。UptimeRobot 默认 HEAD，若 `/livez` 只支持 GET 会出现 405；应同时支持 GET/HEAD 或显式选 GET。**405 不等于保活必然失效**，教程实测 405 期间服务也已停止 Shutdown。
 
-> 用 UptimeRobot 免费版发 HEAD 请求保活。**如果健康检查端点 `/livez` 只允许 GET，
-> HEAD 请求会返回 405 Method Not Allowed**——而 UptimeRobot 默认发的是 HEAD。
-> **必须在端点上同时允许 GET 和 HEAD**，否则保活看似在跑，实际每次都 405 失败，服务照样休眠。
+## 四、GitHub 代码工件（用户指定必须列入）
 
-来源：ithelp.ithome.com.tw/articles/10399150。这个坑的教训是通用的：
-**保活请求的 HTTP method 必须和端点允许的 method 匹配，405 不会报"保活失败"，
-只会静默地让你的保活全部落空。**
+> 仓库页与源码用于证明“代码确实这样做”，不自动证明长期保活效果。
 
-**适用平台**：Fly.io、Render、任何提供 auto-stop / always-on 开关的平台。
-**优点**：零开销、官方支持、绝不违反 TOS、最稳定、维护成本为零。
-**缺点**：**多数激进的免费档不提供这个开关**（Instabox 明确 `fixedAutoSuspendSeconds:1800` 不可改）；
-部分平台把 always-on 作为付费功能。
-**代表来源**：Fly.io 官方 `fly.toml` 文档、Render 官方 prevent-sleep 文档、dev.to、ithelp。
+### 4.1 yutian81/Keepalive ★★★（必须列入）
+- URL: <https://github.com/yutian81/Keepalive>
+- 性质：保活/签到/代理脚本合集与生态索引。
+- README 重点：`vps_sb5in1.sh` 安装 vless+reality、vmess+argo、hy2、tuic、socks5。
+- 边界：不是单一保活机制；五协议脚本是代理部署，不是防回收实现。
 
----
+### 4.2 yutian81/Keepalive → cf-sb00-alive ★★★
+- URL: <https://github.com/yutian81/Keepalive/tree/main/cf-sb00-alive>
+- 源码: <https://github.com/yutian81/Keepalive/blob/main/cf-sb00-alive/serv-account-alive.js>
+- 真实动作：Cloudflare Worker 读取账号直链，GET 登录页取 CSRF，POST 用户名/密码，以 302 判登录成功；带面板、KV、Cron、Telegram。
+- 分类：**账号登录续期派**，不是“网页端点拉起进程”。
+- 风险：账号密码放远程直链 JSON，凭据保护要求高；90 天规则有官方口径冲突。
 
-## 二、平台回收策略（各平台如何判定闲置/回收）
+### 4.3 wzlinbin/ocikeeplive ★★★
+- URL: <https://github.com/wzlinbin/ocikeeplive>
+- 源码: <https://github.com/wzlinbin/ocikeeplive/blob/main/cpu-guardian.py>
+- 真实动作：psutil 每 1.5 秒采样，目标总 CPU 约 50%，低于 15% 启动，高于 75% 或可用内存低于 10% 退避；nice 19 + systemd。
+- 分类：造真实/随机负载派。
+- 边界：约 1 MB 读写缓冲区不能满足 A1 内存 `<20%` 的反向条件；更准确是 PI 类闭环；持续约 50% CPU 有成本与合规风险。
 
-> 保活之前，**必须先搞清楚平台用什么判据、什么阈值、什么观察窗口**。
-> 判据搞错，后面所有努力都是白费。本章汇总已核实的各平台回收规则。
+### 4.4 siiway/serv00-daemon ★★★
+- URL: <https://github.com/siiway/serv00-daemon>
+- 源码: <https://github.com/siiway/serv00-daemon/blob/main/app/application.py>
+- 真实动作：`/daemon/<key>` 默认 `pm2 resurrect`；`/renew/<key>` 默认本机 `ssh localhost "devil info account"`；由外部监控定时访问。
+- 分类：外部触发执行 + 账号登录续期。
+- 风险：URL 含 key；README 推荐空密码 RSA 私钥；无可见限流。
 
-### 2.1 Instabox 免费云电脑：三要素判据 + 8 小时硬上限 ★★★
+### 4.5 frankiejun/serv00-play ★★
+- URL: <https://github.com/frankiejun/serv00-play>
+- 关键源码: <https://github.com/frankiejun/serv00-play/blob/main/revive_node.sh>、<https://github.com/frankiejun/serv00-play/blob/main/keepalive/app.js>、<https://github.com/frankiejun/serv00-play/blob/main/keepalive.sh>
+- 真实动作：GitHub Actions 每日 SSH 登录、每 10 分钟请求 `/keep`、检查并重启 sing-box/Nezha/mtg/Alist/Sun Panel/WebSSH/Redis、重建 cron。
+- 分类：外部触发执行 + 账号登录续期。
+- 风险：默认依赖 GitHub Actions；凭据出现在 URL/日志/命令行；`StrictHostKeyChecking=no`；项目功能包含 serv00 ToS 禁止用途，合规风险高。
 
-来源：host.laowei8.com《2026 Instabox 免费云电脑保活与使用教程》（正文已本地存档 `article3.txt`，8167 字）。
+### 4.6 ryty1/serv00-save-me ★（降级）
+- URL: <https://github.com/ryty1/serv00-save-me>
+- 源码: <https://github.com/ryty1/serv00-save-me/blob/main/single/app.js>
+- README 意图是“网页保进程”，但当前源码 `/info` 中 `KeepAlive()` 与 `runShellCommand()` 被注释，核心自动拉起未启用。
+- 风险：部分路由未见鉴权；不能写成“已核实可用”。
 
-**闲置判定（30 分钟自动暂停，`fixedAutoSuspendSeconds: 1800`，免费档固定不可修改）：**
-平台判闲置看**三要素，满足任一即算活跃**：
-1. **终端流量**（有 SSH/CLI 会话活动）；
-2. **公网端口请求**（published port 有真实访问）；
-3. **≥ 0.25 核 CPU 负载**。
+### 4.7 QWsudo/serv00-keepalive ★★
+- URL: <https://github.com/QWsudo/serv00-keepalive>
+- 源码: <https://github.com/QWsudo/serv00-keepalive/blob/main/keep.sh>
+- 真实动作：Express `GET /info` 执行固定命令；外部脚本并行 curl 多个 `/info`，4 分钟内不重复触发。
+- 分类：最小外部 HTTP 触发执行范式。
+- 风险：README 提 basic-auth，但示例未使用鉴权；不适合原样公网部署。
 
-**⚠️ 关键推论：跑 `while true` 死循环或后台爬虫无法保活。**
-因为一旦机器被 suspend，**cron、systemd、所有用户进程全部冻结**——
-机器内部的任何自保活机制在暂停后都不再执行。这就是为什么 Instabox 的保活
-**必须由外部触发**（外部 VPS cron、Cloudflare Worker），内部方案根本无效。
-（对比：华为云容器内部没有 suspend 语义，所以可以走平台 exec；Instabox 是整机暂停，必须外部唤醒。）
+### 4.8 liao96312/teleagent-proxy ★★（非保活）
+- URL: <https://github.com/liao96312/teleagent-proxy>
+- 方法笔记: <https://github.com/liao96312/teleagent-proxy/blob/main/docs/recon-notes.md>
+- 性质：TeleAgent 模型能力反代成本地 OpenAI 兼容接口；包含抓包、令牌解密、HMAC 与进程内存读取。
+- 边界：**API 逆向方法资料，不是保活机制**；作者明确提示 TOS 与封号风险。
 
-**运行时长上限与阶梯冷却（这是 Instabox 最狠的设计）：**
-- 单次开机最长连续运行 **480 分钟（8 小时，`maxRunMinutes=480`）**，到点强制暂停并进入冷却；
-- **Activity Lease 只能阻止 30 分钟闲置暂停，无法突破 8 小时上限**；
-- 冷却期返回 **`409 machine_cooldown`**，阶梯递增：
+### 4.9 其他 OCI 工程参考
+- spiritLHLS/Oracle-server-keep-alive-script：<https://github.com/spiritLHLS/Oracle-server-keep-alive-script>
+- NeverIdle：<https://github.com/layou233/NeverIdle>
+- 边界：作者声明资源占用对回收策略“没有确定保证”；默认值需按实例规格调整。
 
-| 触顶次数 | 冷却时长 |
-|---|---|
-| 第 1 次 | 5 ~ 20 分钟 |
-| 第 2 次（冷却一结束立刻唤醒并连续跑满） | 60 ~ 75 分钟 |
-| 第 3 次及以后 | 120 ~ 135 分钟（超 2 小时） |
+## 五、策略选型决策表
 
-- **计数器清零条件**：中间有一次以"30 分钟闲置暂停"或手动暂停结束，
-  或者冷却后隔 2 小时以上再开机。
-- **工程结论**：这就是教程建议**夜间主动释放租约（`--release`）让机器休眠**的原因——
-  死扛 24 小时会迅速把冷却拉到 2 小时+，得不偿失。分时段保活（如 09:00–22:59）是正解。
+| 优先级 | 情况 | 首选 | 理由 |
+|---:|---|---|---|
+| 1 | 有官方 always-on / auto-stop 开关 | 官方配置派 | 零逆向、最稳 |
+| 2 | 有官方或可逆向控制面租约 | 接口续租派 | 精准、低开销 |
+| 3 | 平台看账号登录活跃度 | 账号登录/签到续期派 | 直击账号层 |
+| 4 | 内部进程/cron 会被清理 | 外部触发执行派 | 触发源外置 |
+| 5 | 平台按资源占用判回收 | 造真实/随机负载派 | 先确认阈值与硬上限 |
+| 6 | 平台按连接活跃判定 | 活跃连接保活派 | 维持 WebSocket/SSH/VNC |
 
-**其他配额**：4 vCPU / 8 GiB、20 GiB 持久盘（`/data`）、200 GiB 总存储、5 快照、
-每月 100 GiB 出网、突发后限速 50 Mbit/s。
+## 六、通用避坑清单
 
-### 2.2 某免费容器平台（作者未点名）：只看 CPU 的手记 ★★（T3）
+| # | 坑 | 正确做法 |
+|---:|---|---|
+| 1 | 把 Instabox activity-lease 叫“逆向接口” | 改称官方控制面 API；私有逆向另列 |
+| 2 | 以为租约能突破 max-run | 同时观察 `maxRunMinutes`、真实使用与 `cooldownUntil` |
+| 3 | 复制 `X-API-Key: ***` | 使用环境变量 `${INSTABOX_API_KEY}` |
+| 4 | Worker 手动接口裸奔 | 加鉴权、限流、操作审计 |
+| 5 | OCI 旧帖写 10% | 当前官方 20%；历史阈值只作解释 |
+| 6 | 把 OCI 三项都写 P95 | 只有 CPU 明确 P95 |
+| 7 | 把回收一律说成删机 | 写“可能停止/回收；动作以通知与状态为准” |
+| 8 | 认为保活能防封号 | 实例回收与账号风控分开管理 |
+| 9 | serv00 90 天规则写死 | 记录 Terms 与管理员回复冲突 |
+| 10 | GitHub Actions 保活“必封号” | 无可靠证据；确认的是 schedule 可能被禁用 |
+| 11 | Render 405 = 保活失效 | 405 是方法不匹配；inbound traffic 可能已重置计时 |
+| 12 | 流量型保活不看配额 | 先算真实带宽利用率与月出站量 |
+| 13 | 在 1 GB Micro 上占 2 GiB | 按规格限幅，保留业务内存 |
+| 14 | 照抄旧脚本不审计 | 检查占位符、鉴权、错误处理、TOS 与供应链 |
 
-来源：<https://bbs.huaweicloud.cn/blogs/522722>《免费容器保活手记》
-（2026-12-01 核验 ✅ 200，标题一致；正文此前已本地存档 `article1.txt`）。
+## 七、交叉索引
 
-> **证据边界（务必先读）**：本文**没有点名平台**，作者与 §2.3 为同一人、同一环境
-> （两台机器），属一手经验（T3），**不能对应任何官方条款、也不能当平台级结论**。
-> 下列条目按「可作假设、需自行验证」使用。
-
-- **作者观测**：回收判据是计算资源占用，不是访问流量——流量会被健康检查、监控探针、
-  公网扫描器污染；
-- CPU 长期贴零 = 闲置；有真实 CPU 活动 = 活跃。
-- **作者观测**：每天傍晚有一段平台停机窗口，窗口内实例不存在，此时保活敲门无效
-  （门根本不在），正确做法是不硬扛、不报错、等恢复。
-- **作者做法**：心跳走平台 exec——脚本在容器外每 25 分钟调平台 API 在容器内执行一条
-  轻量命令，**容器内不留常驻 agent**——"为了保活又引入一个需要保活的东西"是逻辑死循环。
-- 频率 25 分钟 = 在"远小于回收阈值"和"调用次数可控"之间留余量；
-  单次失败不告警（大概率网络抖动），连续多次失败才值得看。
-
-### 2.3 某免费容器平台（作者未点名）：8 小时上限实测 ★★（T3）
-
-来源：<https://bbs.huaweicloud.cn/blogs/527063>（2026-12-01 核验 ✅ 200，标题一致）。
-
-> **证据边界**：与 §2.2 为**同一作者、同一环境**（两台机器），两篇**不能互证**；
-> 文章未点名厂商/套餐/区域，参数（480 分钟、冷却 2–2.25 小时、`409 machine_cooldown`）
-> 只是该作者环境里的观察，**不可外推到其他平台**。
-
-- 作者实测：免费容器有 **`maxRunMinutes=480`（8 小时）硬上限**，跑满强制暂停；
-- 强制暂停后进入冷却，实测 **2 ~ 2.25 小时**（文中称比文档写的"约 10 分钟"长得多）；
-- 触发暂停时返回 **`409 machine_cooldown`**；
-- 作者观测：判闲置看 CPU 不看网卡。
-- **可迁移的核心洞察（这才是本条的价值）**：保活不是越成功越好——把 CPU 造得太满、
-  跑得太久，可能撞上**时长上限与冷却惩罚**。这与 Instabox 的阶梯冷却设计互为印证：
-  **平台对"太活跃"和"太闲置"都可能干预**。在你自己平台上按 §2.3 闭环验证是否存在这类上限。
-
-### 2.4 甲骨文 OCI Always Free：官方原文的三项指标 + 7 天观察期 ★★★（T1 为主）
-
-**判据以 Oracle 官方原文为准**（2026-12-01 核验：
-<https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm> —
-本机 curl 命中 Cloudflare 挑战页，正文经检索代理实读；另有
-<https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier.htm> 试用层规则，
-以及备份条款 <https://docs.oracle.com/en-us/iaas/Content/Block/Concepts/blockvolumebackups.htm> ）：
-
-**Idle Compute Instances（官方原文要点）：在 7 天观察期内，以下三项同时成立时，
-Oracle 可将实例视为闲置并回收：**
-
-| 指标 | 官方阈值 | 备注 |
+| 主题 | 官方机制 | 社区实战 |
 |---|---|---|
-| CPU 利用率 | **第 95 百分位（P95）< 20%** | P95 是百分位统计，**不等于**"连续 7 天都低于阈值"；官方未公布采样间隔 |
-| 网络利用率 | < 20% | — |
-| 内存利用率 | < 20%（**仅 A1 规格**） | 其他规格不参与该判定 |
-
-- **推论（工程上可用，但属推断而非官方措辞）**：三项"同时成立"才判闲置 →
-  让**任意一项**稳定高于阈值即可打破条件。
-- **⚠️ 社区转述的偏差（T4 修正）**：多篇社区文把阈值写成 **10%**、把标题写成 **4 核 24G**
-  （如 <https://tnext.org/12686.html>，见 `COMMUNITY_SOURCES.md` A11 修正说明）；
-  官方页当前读数与「2 OCPU/12GB」对应，且官方文本自身存在版本漂移
-  （索引与正文出现过 4/24 与 2/12 两种写法）——**引用额度前务必自己打开官方页确认**。
-- **额度与备份（官方同页/备份页）**：Always Free 块卷 200GB、卷备份最多 **5 个**
-  （启动卷与块卷合并计算，超出时新建备份会失败）；Object Storage 试用后 20GB +
-  每月 50,000 次 API；备份可恢复为新卷或覆盖现有卷、不依赖源卷可用（详见
-  `REFERENCES.md` §A7）。
-- 甲骨文**需信用卡、无中国大陆节点、ARM A1 仅 home region**（社区普遍经验）。
-- **注意**：实例回收与账号封禁是两回事。`COMMUNITY_SOURCES.md` A13
-  （<https://www.nodeseek.com/post-502404-1>，T3 统计帖）认为封号与是否保活无强相关——
-  保活能防实例回收，未必能防账号封禁，两者风险分开管理。
-
-### 2.5 serv00 / CT8：进程层会被清理 + 账号规则的旧说法已失效 ★★（T1 修正 + T3 实例）
-
-**2026-12-01 复核后的 serv00 事实结构：**
-
-- **账号层**：流传已久的「90 天不登录封号」**与官方表态冲突**——2025-01-30 官方论坛
-  管理员回复「不检查账户登录活跃度，也无此计划」（T1，转述核验：
-  <https://www.nodeloc.com/t/39012>）。**不要再把 90 天规则当当前事实**；
-  具体政策以官方页面/论坛为准。
-- **进程/服务层**（社区一手记录，T3）：
-  - Passenger 应用休眠与进程存活：<https://www.nodeloc.com/t/topic/21641>
-    （作者实测两进程未被清，但无严格对照；官方「24 小时无请求休眠」说法本轮未核实）；
-  - PM2/cron 被清理的短线索：<https://linux.do/t/topic/179594>（⚠️ CF 盾，需浏览器）；
-  - 数据保全实操（SSH 打包 + WebDAV；cron 不执行；DB 权限不足）：见 A22 /
-    <https://www.nodeseek.com/post-24720-1>。
-- **触发源在平台外**仍是主流共识（内部 cron/pm2 可能被清理）：Cloudflare Worker /
-  cron-job.org / Hugging Face 等外部定时触发；**GitHub Actions 触发的封号说法为
-  社区帖声称（T3），未见官方确认**——保守起见避开 CI runner。
-- **结论**：serv00 是「进程层清理 + 账号政策以官方为准」的典型；保活方案要
-  **双管齐下但不要照抄旧攻略**，先看官方论坛近期表态。
-
-### 2.6 Manus viewer：Unix socket 心跳 + 冻结语义 ★★★
-
-来源：`CASE_STUDY_MANUS.md`（本项目自有逆向案例）。
-
-- Manus 的 keep-awake 机制通过 **Unix socket（`keep-awake.sock`）** 传递活跃状态；
-- viewer 侧存在**冻结（freeze）语义**：无活跃租约时进入冻结态。
-- 这是 1.1 真·逆向派的完整案例，含 socket 发现、协议还原、peer 身份校验全过程。
-- 与 Instabox activity-lease 形成对照：**一个是 TCP/HTTP API，一个是本地 Unix socket**，
-  但共同点是"用合法租约把实例钉在活跃态"。
-
-### 2.7 Render 免费档：15 分钟无请求休眠（社区经验，T3）
-
-- 社区经验（单篇，T3）：免费服务 15 分钟无 HTTP 请求即休眠；
-- 保活做法是外部定时请求（UptimeRobot），坑在 HEAD/GET method 不匹配返回 405（见 1.6 节）；
-- **官方规则本轮未获原文**：引用 15 分钟这个数字前，请打开 Render 官方文档自查
-  （服务休眠/唤醒策略在免费实例类型下可能调整）。
-
-### 2.8 GCP / AWS / Azure 免费层：多数不需要保活 ★
-
-对照甲骨文指南第十一章的对比表：
-- **GCP e2-micro**：0.25C1G 永久，**不需要保活**；
-- **AWS Free Tier**：1C1G × 750h/年，12 个月限时，不需要"防回收"型保活（但是限时额度）；
-- **Azure Free**：1C1G × 750h/年，12 个月限时，不需要保活。
-- **结论**：选平台时就该把"是否需要保活"纳入考量——**要最强免费算力选甲骨文（但必须保活），
-  要不折腾选 GCP（虽小但不用保活）**。有时候"不选需要保活的平台"就是最好的保活策略。
+| Instabox | `REFERENCES.md` A5–A9 | `COMMUNITY_SOURCES.md` A3/B3 |
+| Segfault | `REFERENCES.md` A22 | `COMMUNITY_SOURCES.md` B2/B5 |
+| Oracle | `REFERENCES.md` A1–A4 | `COMMUNITY_SOURCES.md` A2/D1–D8 |
+| serv00 | `REFERENCES.md` A14–A20 | `COMMUNITY_SOURCES.md` B6/B7/C1–C9 |
+| Fly.io / Render | `REFERENCES.md` A10–A13、A21 | 本文 §3.6 |
+| Go/API 逆向 | `REFERENCES.md` D1–D6 | `COMMUNITY_SOURCES.md` B1/E1–E4 |
+| Manus 案例 | `CASE_STUDY_MANUS.md` | 本项目自有实测 |
 
 ---
 
-## 三、具体可操作教程帖收录（按平台分类）
-
-> 每条给出：标题 / URL / 核心内容摘要（具体讲什么、结论是什么）/ 技术深度评价 /
-> **核验状态（2026-12-01）与证据等级（T1–T4）**。
-> 这些都是**具体的完整文章或教程帖**，不是博客站点首页、栏目页或网站导航。
-
-### 3.1 serv00 / CT8（专业 VPS 圈，重点）
-
-> **核验说明**：本节 linux.do 全部链接受 Cloudflare 盾保护（本机 curl 403），
-> 均为**具体帖子页**、需浏览器打开；Nodeloc / NodeSeek 链接本轮已 200 实读（见各条核验行）。
-
-#### T1. 详解：在 Cloudflare Worker 上保活 serv00/CT8 服务进程（带可视化面板）★★★
-- **URL**：https://linux.do/t/topic/181957
-- **核心内容**：完整讲解如何用 Cloudflare Worker 免费额度 + Cron Trigger 定时访问 serv00 上的
-  保活端点，**前端带可视化面板**（状态展示 + 手动触发）。明确给出**保活间隔建议填 4~12 小时**
-  而非更频繁——因为过于频繁的触发反而更像异常流量。这是当前 serv00 网页保活的主流范式。
-- **技术深度评价**：★★★。给出了完整的 Worker 配置、间隔参数选择依据、面板实现思路，
-  且解释了"为什么不频繁触发"这一反直觉的工程判断。
-
-#### T2. 简单无脑的 Serv00 保活 + 续期手把手部署教程 ★★★
-- **URL**：https://linux.do/t/topic/491153
-- **核心内容**：手把手部署 siiway/serv00-daemon 类方案的教程——**免密 SSH + cron-job.org
-  定时登录续期**，同时用 pm2 守护进程。覆盖 serv00 的账号层（90 天登录）和实例层（进程）双需求。
-- **技术深度评价**：★★★。"手把手"级别，步骤完整可照做，且方案对应的是 serv00 真实的
-  双层风控模型，不是单点技巧。
-
-#### T3. 重大更新：serv00 部署服务加保活脚本（含 Hugging Face 外部监控方案）★★★
-- **URL**：https://linux.do/t/topic/165552
-- **核心内容**：**记录了一条完整的方案演进失败链**：pm2 被清理 → 写 restart.sh + cron →
-  依然被清理 → 改用外部连接执行 restart.sh。同时给出 Hugging Face 作为外部定时触发源的方案。
-  这条帖子的价值在于**证明了"实例内部自保活"这条路在 serv00 上走不通**。
-- **技术深度评价**：★★★。是罕见的"踩坑全过程复盘"，比直接给最终方案更有教学价值，
-  且为"为什么必须外部触发"提供了实证。
-
-#### T4. 可以用 Cloudflare Worker 保活 serv00 和 CT8（接入电报通知）★★★
-- **URL**：https://linux.do/t/topic/180293
-- **核心内容**：Cloudflare Worker 保活 serv00/CT8，**接入 Telegram 电报通知**实现失败告警。
-  **该帖同时是"GitHub Actions 保活会封号"这一重要警告的来源**——明确说之前部署 GitHub 保活的
-  会被封账号，建议停用。
-- **技术深度评价**：★★★。既给方案又给反例警告，且引入了可观测性（电报通知），
-  是工程完整度较高的一篇。
-
-#### T5. WxPusher 推送 + serv00/CT8 保活 ★★
-- **URL**：https://linux.do/t/topic/289208 （本地镜像 `linux.do/t/topic/289208.md`）
-- **核心内容**：在保活方案里接入 **WxPusher**（微信推送）做告警通道，适合国内用户
-  不想用 Telegram 的场景。是 T4 电报通知方案的国内替代。
-- **技术深度评价**：★★。告警通道替代方案，思路与 T4 一致，价值在于提供了本土化选项。
-
-#### T6. serv00 保活有稳定的方案吗？（讨论帖）★★
-- **URL**：https://nodeloc.com/t/topic/23763/3
-- **核心内容**：社区讨论串，汇集多人对"serv00 到底有没有稳定保活方案"的看法，
-  反映了 serv00 保活**本质上无法 100% 稳定**（平台清理策略在变）这一现实。
-- **技术深度评价**：★★。是讨论而非教程，但对建立正确预期（没有银弹）有价值。
-
-#### T6b. Serv00 注册和保活教程 ★（T3，2024-09，无验证章节）
-- **URL**：https://zgcwkj.com/archives/234.html
-- **核验**：✅ 2026-12-01（HTTP 200，标题一致）；正文由检索代理实读。
-- **核心内容**：含注册、运行程序与保活、功能地址等章节与脚本/定时任务配置；
-  但**页面未见验证章节或运行结果**，且发布于 2024-09（早于 serv00 政策变动）。
-- **技术深度评价**：★。步骤型旧教程，**不要据此认为规则仍有效**（对照 T6c 的官方表态）。
-
-#### T6c. Serv00 到底需不需要 90 天续期？（官方表态，T1）★★★
-- **URL**：https://www.nodeloc.com/t/39012
-- **核验**：✅ 2026-12-01（HTTP 200，标题一致）。
-- **核心内容**：2025-01-30 官方论坛管理员回复「不检查账户登录活跃度，也无此计划」，
-  并称 10 年期限字段未来会移除或替换——**推翻流传已久的 90 天登录续期规则**。
-- **技术深度评价**：★★★（T1 官方人员表态）。**读 serv00 攻略前先读这条**，
-  否则可能会为一个不存在的规则写脚本。详版见 `COMMUNITY_SOURCES.md` A20。
-
-#### T6d. 借助 Serv00 的 Phusion Passenger 实现进程保活（T3）★★
-- **URL**：https://www.nodeloc.com/t/topic/21641
-- **核验**：✅ 2026-12-01（HTTP 200，标题一致）。
-- **核心内容**：进程 PID 检查 + 失败重启 + HTTP 唤醒代码；作者实测两进程未被清理
-  （无严格对照）；官方「24 小时无请求休眠」说法本轮未核实。
-- **技术深度评价**：★★（T3）。过程记录可参考，**结论单源待证**。
-
-#### T6e. serv00 免费虚拟主机的续期和网站数据备份（T2/T3）★★
-- **URL**：https://www.nodeseek.com/post-24720-1
-- **核验**：✅ 2026-12-01（HTTP 200，标题一致）。
-- **核心内容**：SSH 打包 + WebDAV 上传可行、cron 不执行；数据库权限不足无法 SSH dump，
-  改用程序自身 autoBackup；**无恢复验收**。数据保全章节的实操样本，详版见 A22。
-
-### 3.2 Instabox（真·逆向派代表）
-
-#### T7. 2026 Instabox 免费云电脑保活与使用教程：CLI 安装、Cloudflare Worker 续约与防冷却攻略 ★★★（T2）
-- **URL**：https://host.laowei8.com/instabox-keepalive-guide.html
-- **核验**：✅ 2026-12-01（HTTP 200，标题一致）
-- **本地正文（构建环境存档，未随仓库发布）**：`/workspace/research-articles/article3.txt`（8167 字，已深度阅读）
-- **核心内容**：这是 Instabox 保活的**最完整教程**。从 CLI 安装（`npx instabox@latest sh`）、
-  创建 API Key（`instabox keys create --scope machines:write`）、SSH/端口暴露，
-  到**三种保活方法的完整代码**：① 外部 VPS Shell + crontab + activity-lease API；
-  ② Cloudflare Worker 免费定时（含完整 JS 代码 + `?release=1` 手动释放）；
-  ③ Public Port 按需秒唤醒（不写保活脚本，靠访问自动唤醒，唤醒约 45 秒返回 503 + `Retry-After`）。
-  **第五节避坑是全文精华**：8 小时上限、阶梯冷却（5-20 → 60-75 → 120-135 分钟）、
-  `/data` vs `/tmp`（tmpfs 只有内存 1/4，写满报 No space left）、`/data/swapfile` 别乱删、
-  100 GiB 流量 + 50 Mbit/s 限速。
-- **技术深度评价**：★★★。含官方文档级参数（`fixedAutoSuspendSeconds:1800`、`maxRunMinutes=480`）、
-  完整可运行代码、错误码处理（409）、阶梯冷却实测数据。**唯一不足：本身是官方支持方案的教程，
-  逆向成分偏浅**——activity-lease 是官方文档公开的接口，不是靠抓包挖出来的。
-  "逆向分析专业但不完整"。
-
-#### T8. Instabox 防休眠完整教程（activity-lease 接口逆向）★★★（⚠️ 正文未核验）
-- **URL**：<https://mp.weixin.qq.com/s?__biz=MzYzODc5MzU5OA==&mid=2247483951&idx=1&sn=e28d8286be0c5912834fcfc75f5332ee>
-- **核验**：⚠️ 2026-12-01 —— 链接可达（HTTP 200）但返回反爬壳页，**正文需在微信内打开，
-  本机无法实读**；链接可能随时间失效，建议尽早存档。
-- **核心内容（据题面转述，待核）**：侧重 activity-lease 接口的逆向发现过程——定位控制租约的
-  接口、TTL 语义（文称 900 秒）、PUT 续约 / DELETE 释放 / GET 查询。
-  与 T7 互补：T7 讲"怎么用"，本文讲"怎么发现的"（口径差异见 §1.1 来源提醒）。
-- **技术深度评价**：★★★（转述层面对齐；**因正文未核验，引用时按 T3 对待**）。
-
-### 3.3 甲骨文 OCI（造负载派代表）
-
-#### T9. 甲骨文云 Always Free 完全指南：白嫖 4 核 24G 服务器的正确姿势 ★★（T4，阈值以官方为准）
-- **URL**：https://bbs.huaweicloud.com/blogs/490088
-- **核验**：✅ 2026-12-01（HTTP 200，标题一致）
-- **本地正文（构建环境存档，未随仓库发布）**：`/workspace/research-articles/article2.txt`（11335 字，重点第十章）
-- **核心内容**：甲骨文 Always Free 的全景指南。保活相关在第 8.3 节与第十章（三套保活脚本：
-  CPU `timeout 300 yes`、网络 curl 下载、内存 bytearray 持有；注意事项表：随机化/不过度/组合/监控/备份）。
-- **⚠ 阈值修正**：本文为**二手汇编（T4）**、正文未附 Oracle 条款链接；其转述的阈值
-  （与标题「4 核 24G」）与官方原文存在版本漂移——**判据一律以 `REFERENCES.md` §A7.2 官方页为准**
-  （CPU P95<20%、网络<20%、内存<20% 仅 A1、7 天观察期）。
-- **技术深度评价**：★★。脚本可直接用、有"不要过度"的风控意识；
-  **缺陷：造负载派通病——纯 `yes` 满载粗糙浪费**，工程精细度不如 ocikeeplive 的 PID 闭环。
-
-#### T10. 甲骨文开始清退闲置 VPS 实例及保号措施 ★★
-- **URL**：https://tnext.org/12686.html
-- **核心内容**：报道+分析甲骨文清退闲置实例的动作与保号措施，从"平台为什么开始回收"角度
-  解释保活的必要性。
-- **技术深度评价**：★★。背景信息价值高，但可操作细节少。见 `COMMUNITY_SOURCES.md` A11。
-
-#### T11. 继撬动甲骨文龟壳后……避雷及🐢保活指南 / 甲骨文封号与是否保活无关 ★★
-- **URL**：https://www.nodeseek.com/post-693570-1 ；https://www.nodeseek.com/post-502404-1
-- **核心内容**：NodeSeek 上的甲骨文保活实战与**统计分析**。后者用数据说明
-  **封号与是否保活无强相关**——纠正了"保活能防封号"的常见误解。
-- **技术深度评价**：★★。统计方法未必严谨，但提出了重要的风险区分（实例回收 ≠ 账号封禁）。
-  见 `COMMUNITY_SOURCES.md` A12/A13。
-
-### 3.4 华为云免费容器（判据对齐派）
-
-#### T12. 免费容器保活手记：闲置只看 CPU，心跳走平台 exec ★★（T3，平台未点名）
-- **URL**：https://bbs.huaweicloud.cn/blogs/522722
-- **核验**：✅ 2026-12-01（HTTP 200，标题一致）
-- **本地正文（构建环境存档，未随仓库发布）**：`/workspace/research-articles/article1.txt`（已深度阅读）
-- **核心内容**：**三条被"想当然"坑出来的原则**：① 闲置判定只看 CPU 不看流量（流量会被
-  健康检查/探针/扫描器污染）；② 心跳走平台 exec 不在容器内装常驻 agent（避免"为保活引入
-  需保活的东西"的逻辑死循环）；③ 频率 25 分钟留余量 + 平台停机窗口不硬扛 + 保活不等于管理。
-- **技术深度评价**：★★（T3）。**「判据对齐」这一方法论的最佳论述**——观点可作假设，
-  但**平台未点名、为单一作者经验，不能当平台规则**（参数引用前先自行验证）。
-
-#### T13. 保活得太成功也会触发上限：免费容器 8 小时强制暂停实测 ★★（T3，平台未点名）
-- **URL**：https://bbs.huaweicloud.cn/blogs/527063
-- **核验**：✅ 2026-12-01（HTTP 200，标题一致）
-- **核心内容**：作者**实测**（其环境）免费容器的 `maxRunMinutes=480` 硬上限、
-  冷却 2~2.25 小时、触发时返回 `409 machine_cooldown`、判闲置看 CPU 不看网卡。
-- **⚠ 证据边界**：与 T12 **同一作者、同一环境（两台机器），不可互证**；文章未点名平台，
-  参数不可外推。
-- **技术深度评价**：★★（T3）。可迁移的价值是**「平台对过度活跃也可能干预」这一规律**，
-  与 T7 的 Instabox 阶梯冷却形成对照——在你自己平台上按 §2.3 闭环验证是否存在同类上限。
-
-### 3.5 Fly.io / Render（官方配置开关派）
-
-#### T14. How to run a Python bot on Fly.io without it sleeping ★★（T3，官方页为准）
-- **URL**：https://dev.to/codenamew/how-to-run-a-python-bot-on-flyio-without-it-sleeping-1ag0
-- **核验**：✅ 2026-12-01（HTTP 200，标题一致）；检索代理已实读正文。
-- **核心内容**：walkthrough（自动启停机制解释 + Step 1–5 + 验证节），
-  但**未给出实际输出/时间序列**；对 `min_machines_running` 的解释与官方不一致
-  （漏了"仅当 stop/suspend 生效、仅主区域"）。依赖第三方 StayPresent 包，非官方方案。
-- **技术深度评价**：★★（T3）。**配置语义一律以官方页为准**：
-  <https://docs.fly.io/launch/autostop-autostart>（详见 `REFERENCES.md` A7.5）。
-  **先看这类方案再考虑逆向/造负载**——能改配置就不要折腾。
-
-#### T15. Render 免费档用 UptimeRobot 保活（HEAD/GET 405 坑）★★★（T3）
-- **URL**：https://ithelp.ithome.com.tw/articles/10399150
-- **核验**：✅ 2026-12-01（HTTP 200，标题一致）；检索代理已实读正文（含 shutdown/startup 日志证据）。
-- **核心内容**：Render 免费服务休眠后首次请求超时；外部定时请求保活。
-  **关键坑：`/livez` 端点若只允许 GET，UptimeRobot 默认的 HEAD 请求会返回 405**，
-  必须同时允许 GET 和 HEAD，否则保活全部静默失败。
-- **技术深度评价**：★★★（作为现象记录；15 分钟规则与服务策略**以 Render 官方文档为准**，
-  本轮未获官方原文）。405 坑极隐蔽（不报错、只是无效），是"保活看似在跑实则全废"的
-  经典案例，对所有 HTTP 保活方案都有警示意义。
-
-### 3.6 通用 Bash / 渗透持久化（跨平台）
-
-#### T16. 轻量 Bash 保活脚本教程 ★★（T3）
-- **URL**：https://tbr8.org/?p=9847/
-- **核验**：✅ 2026-12-01（HTTP 200，标题一致：「有些服务商会清理闲置小鸡，怎么写个脚本
-  假装自己在"努力干活"？」）。
-- **核心内容**：用纯 Bash 周期性模拟 CPU / 磁盘 / 网络三类活动做通用保活。
-  **明确警告：活动量过大可能违反 TOS 被判滥用。**
-- **技术深度评价**：★★。脚本通用可移植，但无 PID 闭环控制，精细度不如 ocikeeplive。
-  警告值得重视。
-
-#### T17. Linux 权限维持 / 进程保活 / systemd / cron 持久化 ★（T3，语境需区分）
-- **URL**：https://www.freebuf.com/articles/web/488672.html
-- **核验**：⚠️ 两轮抓取均未取得正文（上轮 HTTP 405、本轮 200 但标题为空——站点反爬），
-  需浏览器打开；URL 为具体文章页。
-- **核心内容（据题面转述，待核）**：FreeBuf 上的 Linux 持久化技术综述——**systemd service、
-  cron、进程守护**等权限维持手段。**注意：这是渗透测试视角的持久化，不是云平台保活**，
-  但 systemd/cron 守护进程的写法可以直接借用到保活场景。
-- **技术深度评价**：★（存疑）。语境是攻击持久化——**只借技术写法，不要照搬攻击语境**；
-  正文两轮未读，引用前先自行核对。
-
----
-
-### 3.7 其他免费实例教程（本轮新增，均为具体帖子页）
-
-#### T19. segfault 免费机全自动保活教程（SHELL+VNC）★★（T2）
-- **URL**：https://www.nodeloc.com/t/53676
-- **核验**：⚠️ 2026-12-01 HTTP 200，关键步骤提取成功（`screen -R vncserver`、
-  `vncserver :0`、`Ctrl+A D`），完整正文未逐段实读。
-- **核心内容**：不碰平台接口的「保持活跃连接」路线——SSH + screen 挂 VNC 会话，
-  始终保持一条活跃连接，让平台判定「有人在用」。
-- **技术深度评价**：★★。与 A17（模拟用户在场）同派；**先确认平台判定的是
-  「连接存在」还是「计算活动」**——判错口径就是白忙（§1.2 第一原则）。
-
-#### T20. vps-utility-box：防止闲置 VPS 被回收（三维保活）★★（T2）
-- **URL（发布帖）**：https://www.nodeseek.com/post-665254-1
-- **项目仓库**：https://github.com/hotyue/vps-utility-box
-- **核验**：✅ 2026-12-01（帖子 HTTP 200；仓库为公开仓库，2026-10-25 最后推送）。
-- **核心内容**：Bash 模块化工具箱，主打「**三维立体保活：CPU 计算 + 内存占用 +
-  网络下行流量** 三大监控指标」，按需随机负载、清理残留、交互式一键部署、无痕卸载。
-- **技术深度评价**：★★（T2）。造负载派的「三维对齐」实现样本——不确定平台看哪项时
-  三项同时维持；**注意资源消耗与 TOS 风险**（§1.2 三条注意事项同样适用）。
-
----
-
-## 四、逆向方法论套用参考
-
-> 本章回答：**如果我面对的是一个未知的厂商保活代理程序（daemon/agent），怎么用成熟的
-> 逆向方法论去拆它？** 下面这些来源本身不是保活教程，而是**可套用的逆向工作流**。
-> 套用主线即 `SKILL.md` §4：二进制侦察 → socket/事件发现 → 协议探测与错误码收敛 →
-> peer 身份 → daemon 自愈。
-
-### 4.1 二进制逆向工作流（ELF / Go 样本）★★★
-- **URL**：https://taogoldi.github.io/reverse-engineer/about/
-- **核心内容**：完整的二进制逆向工作流——ELF 样本分析、Go 语言样本专项处理。
-  公开的分析对象是 **恶意软件样本**（Chrysalis/Vidar/Mirai/Kaiji/njRAT/Pulsar/Gsb/XWorm/
-  DcRAT/Quasar/Chaos/NanoCore/Pony/Discord RAT 等 15+ 家族），每条结论都附反编译源码、
-  提取配置、检测规则和可下载分析产物。**另含 Flare-On 13 CTF 实战记录**（NeonOutRun/
-  crux/FlareCalc/ThreatInvaders/CatThief 五题）。
-- **如何套用到保活代理逆向**：**注意该站分析对象是恶意软件样本，不是厂商保活代理**；
-  它的价值是**可复用的逆向工作流**（样本获取→静态分析→配置解密→C2 协议逆向→
-  检测工程），不是现成的保活结论。厂商保活代理通常是 Go/C 写的 ELF 守护进程，
-  套用流程：先用 GoReSym 恢复 Go 符号（若 Go 写），再用 Ghidra 定位心跳/租约相关函数。
-  **工作流与 SKILL.md §4.1 二进制侦察对应。**
-- **技术深度评价**：★★★。工具链覆盖 IDA Pro/radare2/Ghidra/GoReSym/ILSpy，
-  覆盖 .NET 反编译、原生二进制、Go 恶意软件、检测工程、密码学分析、威胁情报，
-  方法论可直接落地。**该站 Flare-On CTF 记录深度极高，是逆向方法论参考的标杆。**
-
-### 4.2 Go 二进制符号恢复 ★★★
-- 补充来源见 `COMMUNITY_SOURCES.md` B2/B3/B8/B10（Securelist / CUJO AI / OffSec / 0xdevalias）。
-- **套用点**：保活 daemon 若是 Go 编写且 strip 过，GoReSym/Mandiant 方法是恢复
-  函数名与类型信息的标准路径，是后续定位保活逻辑的前提。
-
-### 4.3 云函数冷启动环境存续分析 ★★★
-- **URL**：https://frichetten.com/blog/revisiting_lambda_persistence/
-- **核心内容**：分析云函数（Lambda 类）的冷启动环境存续——**环境什么时候冻结、什么时候销毁、
-  什么能让它续命**。
-- **如何套用**：这与 Instabox/Manus 的 suspend/freeze 语义高度同构。
-  理解"冷启动 vs 热启动""冻结 vs 销毁"的边界，正是判断"这个平台能不能被保活、
-  保活能延长到什么程度"的理论基础。**Instabox 的 8 小时硬上限就是"环境最终会被销毁"的体现。**
-- **技术深度评价**：★★★。把保活问题抽象到"环境存续"层面，理论指导价值高。
-
-### 4.4 反向 shell 载荷逆向 / 持久化 payload 拆解 ★★
-- **URL**：https://www.oasis-security.io/blog/Detection-and-Analysis-of-Attacks-Targeting-the-US-and-Taiwan-Using-Unifi-Vulnerabilities
-- **核心内容**：对针对美国/台湾的 Unifi 漏洞攻击的检测与分析，含**反向 shell 载荷逆向、
-  持久化 payload 拆解**。
-- **如何套用**：拆解一个 payload 如何"维持存在"的分析方法，与拆解保活代理
-  "如何维持活跃"的方法论同源。**注意语境区分：这是攻击分析，保活是合法资源使用，
-  只借用分析方法不借用攻击意图。**
-- **技术深度评价**：★★★（作为攻击分析）；套用时注意合法边界。
-
-### 4.5 API 逆向：Docker Hub 接口调用流程 ★★★
-- **URL**：https://www.trusts.top/note-book/Security/Docker的Pull和Push接口调用流程.html
-- **核心内容**：**Burp 抓包逆向 Docker Hub 接口全过程**——伪造 CA 解 TLS → 抓包 →
-  复现 registry 鉴权流程 → 最终用 Cloudflare Worker 实现复刻。
-- **如何套用**：这是 1.1 真·逆向派**最直接的方法论模板**。厂商保活接口（如 activity-lease）
-  的发现过程与此完全一致：**解 TLS 抓包 → 分析鉴权链 → 复现请求 → 用 Worker/脚本自动化**。
-  尤其"伪造 CA 解 TLS"这一步，是逆向 HTTPS 保活接口的必备前置技能。
-- **技术深度评价**：★★★。从抓包到复现到工程化落地的完整闭环，可直接照做。
-
-### 4.6 API 逆向方法论（通用）★★
-- 补充来源见 `COMMUNITY_SOURCES.md` B5（jero.zone "All the data can be yours"）。
-- **套用点**：通用的私有 API 逆向思维框架。
-
-### ⚠️ 逆向方法论应用边界
-- **liao96312/teleagent-proxy**（见第五节）：API 逆向分析质量不错，**但它是 API 逆向，
-  不是保活机制逆向**——不要混淆"逆向一个业务 API"和"逆向一个保活/回收控制面"。
-  后者的目标是控制面的状态机（suspend/freeze/lease），前者是数据面的业务接口。
-- **逆向厂商保活代理前先确认没有官方开关**（1.6 节）。Fly.io/Render 这类平台，
-  逆向是浪费时间的——**先查官方文档，这是 SKILL.md 的第一原则**。
-
----
-
-## 五、GitHub 仓库收录
-
-> 每条给出：仓库 / Star 快照 / 核心功能 / 参考价值。
-> Star 与推送时间为 **2026-12-01 复核快照**（会变动）；仓库条目均经 gh API 核验存在。
-
-### 5.1 yutian81/Keepalive ★★★（保活项目合集，生态枢纽）
-- **URL**：<https://github.com/yutian81/Keepalive>（190 star，最后推送 2026-11-29）
-- **核验**：✅ 2026-12-01（仓库公开可访问）
-- **核心功能**：**各种自动保活脚本的合集仓库**，本 skill 指定必收录条目。
-  含 `vps_sb5in1.sh`——VPS 一键五协议无交互安装脚本（vless+reality / vmess+argo /
-  hy2 / tuic / socks5，支持 CFIP/CFPORT 变量，CF 隧道默认 8001）。
-  **子项目清单（2026-12-01 本地克隆盘点）**：
-  - 免费实例保活：`cf-sb00-alive`（Cloudflare Worker 保活 serv00，带可视化面板）、
-    `vps_sb00_alive`、`koyeb-alive`、`paas-alive`、`databricks-alive`、`streamlit`
-  - 登录/签到类：`69yun-checkin`、`9r-proxy`、`agentrouter`、`api456`、`gorouter`、
-    `iamhc`、`netlib-login`、`nuwax-auto-login`、`pidginhost-extend`、`rustix-auto`、
-    `tg-checkin`、`webhostmost-checkin`、`xiaoenai-checkin`（部分以 GitHub Actions
-    工作流形式提供）
-- **参考价值**：★★★。这是 VPS/免费云保活圈的**生态枢纽**——值得作为"看别人都在保活什么"
-  的索引起点；五协议一键脚本对理解「节点保活 + 链路保活」的组合有价值。
-  **注意**：仓库内部分方案依赖 GitHub Actions 定时触发，而 CI runner 触发方式在
-  serv00 场景有封号传闻（见 §1.3，T3）——照抄前先评估。
-
-### 5.2 yutian81/Keepalive → cf-sb00-alive ★★★（serv00 网页保活代表）
-- **URL**：https://github.com/yutian81/Keepalive/tree/main/cf-sb00-alive
-- **核心功能**：**Cloudflare Worker 保活 serv00 节点**，**前端带可视化面板**，
-  参考天诚保活项目。README 明确 serv00 有 **90 天不登录封号**规则。
-- **参考价值**：★★★。是 1.4 网页保活派的**代表性开源实现**，
-  与 T1/T4 教程帖配套。可视化面板 + 90 天登录规则的记录，是理解 serv00 保活的最佳样本。
-
-### 5.3 yutian81/Keepalive → databricks-alive ★★
-- **URL**：https://github.com/yutian81/Keepalive/tree/main/databricks-alive
-- **核心功能**：**Databricks Keep-Alive**——用 Workers 监控并自动重启 Databricks App。
-- **参考价值**：★★。展示了网页保活范式如何迁移到 Databricks 这类平台的 App 存续，
-  "监控 + 自动重启"的思路可复用。
-
-### 5.4 siiway/serv00-daemon ★★★（SSH 登录续期代表）
-- **URL**：https://github.com/siiway/serv00-daemon
-- **核心功能**：**SSH 登录续期 + pm2 进程保活**二合一。Linux DO 有完整部署教程（T2）。
-- **参考价值**：★★★。是 1.3 SSH 登录续期派的代表实现，同时覆盖 serv00 的账号层与实例层需求。
-
-### 5.5 frankiejun/serv00-play ★★★（魔改保活脚本）
-- **URL**：https://github.com/frankiejun/serv00-play
-- **核心功能**：含 **`revive_node.sh` 外部连接保活**脚本。
-  blog.nbvil.com 有"全网首发魔改保活饭奇骏脚本 serv00-play"的教程（见 T18）。
-- **参考价值**：★★★。`revive_node.sh` 的"外部连接触发复活"是 1.4 派的关键实现，
-  印证了"内部 cron 会被清理、必须外部触发"这一结论。
-
-#### T18. serv00 全网首发魔改保活饭奇骏脚本 serv00-play ★★
-- **URL**：https://blog.nbvil.com/blog/serv00playalive
-- **核心内容**：介绍如何魔改部署 serv00-play 的保活脚本。
-- **技术深度评价**：★★。部署导向，深度一般，但配套了活跃的开源仓库。
-
-### 5.6 ryty1/serv00-save-me ★★（网页保进程）
-- **URL**：https://github.com/ryty1/serv00-save-me
-- **核心功能**：**网页保进程**——激活 VPS 后本地自动执行命令。
-- **参考价值**：★★。是 1.4 网页保活派的另一实现变体，"访问网页即激活本地命令"。
-
-### 5.7 QWsudo/serv00-keepalive ★★（Node.js 保活网页）
-- **URL**：https://github.com/QWsudo/serv00-keepalive
-- **核心功能**：**Node.js 写的保活网页**，访问 `/info` 路径即执行保活命令。
-- **参考价值**：★★。极简实现，适合理解网页保活派的最小可行方案（一个 HTTP 端点 + 触发命令）。
-
-### 5.8 wzlinbin/ocikeeplive ★★★（造负载派工程化巅峰）
-- **URL**：<https://github.com/wzlinbin/ocikeeplive>（star 快照见下；2026-12-01 核验 ✅ 公开仓库）
-- **核心功能**：**PID 闭环控制保活**——用 **psutil 每 1.5 秒采样**，动态调整负载，
-  **CPU 75% 熔断 + 内存 10% 熔断**。把甲骨文式"造 CPU"从傻跑 `yes` 升级为
-  闭环控制在目标窄带内。
-- **参考价值**：★★★。**这是造负载派最值得学习的工程实现**——熔断机制让负载停在
-  "高于回收阈值、低于风控阈值"的安全窄带（阈值以你平台的官方判据为准，见 §2.4）。
-  PID 控制思想可直接移植到其他平台。**注意**：仓库本身很小（2026-12-01 快照 1 star），
-  价值在思路而非社区活跃度。
-
-### 5.9 ailg666/instabox-keepalive ★★（Instabox 社区方案）
-- **URL**：<https://github.com/ailg666/instabox-keepalive>（97 star，最后推送 2026-11-02，2026-12-01 核验 ✅）
-- **核心功能**：Instabox 保活开源方案，**自带前端状态面板 + 409 冲突自动恢复逻辑**。
-- **参考价值**：★★。409 自动恢复正是阶梯冷却处理的标准做法（对照 §1.1）；本地读取，
-  URL 为真实仓库页。
-
-### 5.10 liao96312/teleagent-proxy ★★（注意：API 逆向，非保活机制逆向）
-- **URL**：https://github.com/liao96312/teleagent-proxy
-- **核心功能**：某 API 的逆向分析与代理实现。
-- **参考价值**：★★。**API 逆向分析质量不错，但注意它是 API 逆向，不是保活机制逆向**——
-  学习其逆向方法（抓包、鉴权复现）有价值，但不要把它当成保活方案参考。
-  见 4.6 节的边界说明。
-
-### 5.11 其他保活脚本仓库（见 COMMUNITY_SOURCES.md A18/A19）★★
-- **spiritLHLS/Oracle-server-keep-alive-script**：https://github.com/spiritLHLS/Oracle-server-keep-alive-script
-  —— 服务器资源占用脚本（造负载派，甲骨文专用）。
-- **layou233/NeverIdle**：https://github.com/layou233/NeverIdle
-  —— "资源定期浪费"，可用于甲骨文保活（造负载派）。
-- **leleji/CtYun**：https://github.com/leleji/CtYun
-  —— 天翼云电脑协议级保活（真·逆向派）。★★★
-- 这三个仓库的详细评价见 `COMMUNITY_SOURCES.md` A9/A18/A19。
-
-### 5.12 hotyue/vps-utility-box ★★（三维保活工具箱）
-- **URL**：<https://github.com/hotyue/vps-utility-box>（2026-10-25 最后推送，2026-12-01 核验 ✅）
-- **核心功能**：Bash 模块化 VPS 保活工具箱——「CPU + 内存 + 网络下行」三维按需模拟，
-  随机负载、清理残留、交互式部署、无痕卸载。
-- **参考价值**：★★。造负载派的现成工具箱；发布帖见 T20
-  （<https://www.nodeseek.com/post-665254-1>）。
-
----
-
-## 六、策略选型决策表
-
-> 按"我面对的是什么平台/什么风控"来选策略。**顺序即优先级——从上往下，先试上面的。**
-
-| 优先级 | 情况 | 首选策略 | 理由 |
-|---|---|---|---|
-| 0 | 数据还没做备份 | **§八 数据保全与恢复** | 保活失败是概率，数据丢失是事实——备份先行，且做一次恢复演练 |
-| 1 | 平台有官方 auto-stop / always-on 开关 | **1.6 官方配置开关** | 零开销零风险，能不折腾就不折腾（Fly.io 官方页为准；Render 规则待官方核） |
-| 2 | 平台有可获取鉴权的控制面租约接口 | **1.1 真·逆向派** | 精准、开销极低、不污染业务（Instabox/Manus） |
-| 3 | 平台有「账号活跃度」要求（**先核实是否仍有效**） | **1.3 SSH 登录续期派** | 开销趋零；注意 serv00 的 90 天规则已被官方表态否定（T1），先核实再动手 |
-| 4 | 平台内部进程/cron 会被清理 | **1.4 网页保活派** | 外部触发绕过内部清理（serv00 主流共识） |
-| 5 | 平台看计算资源占用判回收 | **1.2 造负载派** | 判据对齐即有效（OCI 官方 P95<20%，见 §2.4）；优先用 PID 闭环而非傻跑 |
-| 6 | 需要维持网络链路（非防回收） | **1.5 网络层保活** | 只解决链路，不解决实例回收 |
-
-**几条铁律**：
-1. **先查官方文档，再动手逆向**——多数人跳过了 1.6 直接去做 1.1/1.2，白费功夫。
-2. **判据必须对齐**——平台看 CPU 你造流量，全白费（华为云教训）。
-3. **保活触发源要在平台外部**——只要平台会冻结/清理内部进程，内部自保活就是死路
-   （Instabox suspend 冻结 cron、serv00 清理 pm2，双重实证）。
-4. **不要过度保活**——Instabox 阶梯冷却、华为云 8 小时上限都说明
-   **平台对"太活跃"也干预**，24 小时死扛是最差策略。
-5. **避开 GitHub Actions 做定时触发**——serv00 实证会封号。
-6. **保活请求的 HTTP method 要匹配端点**——405 会静默让保活全废（Render 教训）。
-
----
-
-## 七、通用避坑清单
-
-| # | 坑 | 后果 | 来源 |
-|---|---|---|---|
-| 1 | 在会被整机 suspend 的平台（Instabox）用内部 cron 保活 | suspend 后 cron/systemd 全冻结，保活彻底失效 | T7 |
-| 2 | 在 serv00 用内部 pm2/cron/restart.sh 保活 | 进程和 cron 被平台定期清理 | T3 |
-| 3 | 用 GitHub Actions 做定时保活触发 | **封号** | T4 |
-| 4 | 保活只造流量不造 CPU | 平台看 CPU，流量被健康检查/扫描器污染，白费 | T12 |
-| 5 | 拿到 activity-lease 以为能突破 8 小时上限 | 租约只防闲置暂停，8 小时硬上限照撞，还进阶梯冷却 | T7 |
-| 6 | 24 小时死扛保活 | 阶梯冷却拉到 2 小时+（120~135 分钟） | T7 |
-| 7 | UptimeRobot 发 HEAD 但端点只允许 GET | 405 静默失败，保活全废 | T15 |
-| 8 | 重要文件放 /tmp（tmpfs）而非 /data | 暂停/重启丢失；tmpfs 仅内存 1/4，写满报 No space left | T7 |
-| 9 | 把"防实例回收"当成"防账号封号" | 实例保住了账号照样被封（两者无强相关） | T11 |
-| 10 | 持续 100% CPU 造负载 | 可能触发其他风控/违反 TOS | T9/T16 |
-| 11 | 保活脚本里硬编码凭据 | 凭据泄露 = 机器控制权泄露 | T12 |
-| 12 | 认为有 100% 稳定的保活方案 | 平台清理策略在变，没有银弹 | T6 |
-| 13 | 保活脚本比业务还重 | 本末倒置，"为保活引入需保活的东西" | T12 |
-| 14 | 跳过官方开关直接逆向/造负载 | 浪费时间，官方可能一行配置就解决 | T14/A7.5 |
-| 15 | 把「未点名平台的单作者观察」当平台规则 | 参数与阈值不可外推，白忙或误判 | T12/T13 修正说明 |
-| 16 | 把社区转述的阈值当官方规则（如 OCI 10%、4C24G） | 官方与转述存在版本漂移；判据错，策略全错 | A11 修正/§2.4 |
-| 17 | 备份计划依赖会被清理的调度器（容器内 cron/pm2） | 实测 serv00 cron 不执行 → 备份实际没跑 | A22/T6e |
-| 18 | 有备份但从没做恢复演练 | 备份文件损坏/不完整时才发现，为时已晚 | §八 数据保全 |
-
----
-
-## 八、数据保全与恢复（保活不能替代备份）
-
-> 保活解决「实例会不会被回收」；备份解决「数据能不能拿回来」。
-> 现实里保活失败是概率问题（平台改规则、撞时长上限、账号风控），
-> 而数据丢失是事实问题——**所以备份与恢复演练的优先级高于任何保活动作**。
-
-### 8.1 五条原则
-
-1. **先假设保活会失败**：把关键数据放在「实例没了也能取回」的位置（外部仓库/对象存储）；
-2. **"有备份" ≠ "能恢复"**：至少做一次恢复演练——在**另一台机器**上解开备份，
-   核对文件数量与关键文件哈希，把演练记录写下来；
-3. **调度器要选不会死的那个**：serv00 实测「SSH 手动可执行、cron 不执行」
-   （A22 / <https://www.nodeseek.com/post-24720-1>，T2/T3）——备份计划不要依赖
-   可能被平台清理的 cron/pm2，优先平台原生定时或外部触发；
-4. **凭据不硬编码**：备份脚本用环境变量/0600 凭据文件；产物加密或至少限权
-   （对照 A22 里出现的明文凭据写法，**不要照抄**）；
-5. **区分"快照"与"应用一致"**：OCI 启动卷备份是**崩溃一致**（crash-consistent）的
-   时间点快照（官方 A7.4）——数据库类数据要额外做逻辑导出（dump）才算稳。
-
-### 8.2 按平台的可用工具（均为官方或一手来源）
-
-| 平台 | 工具/资料 | 来源 |
-|---|---|---|
-| Oracle OCI | 块卷/启动卷备份（可恢复到新卷，不依赖源卷；免费额度含 5 个卷备份，合并计算） | `REFERENCES.md` §A7.2–A7.4（官方，T1） |
-| Serv00 | SSH 打包 + WebDAV；DB 权限不足时用应用自身 autoBackup | `COMMUNITY_SOURCES.md` A22（T2/T3） |
-| 通用 | 定期把关键目录 rsync/打包推到**另一台机/对象存储**；恢复演练脚本化 | §8.1 原则 |
-
-### 8.3 最小检查单（照做即可）
-
-- [ ] 关键数据不在 `/tmp`（tmpfs，重启即失）——已在持久盘
-- [ ] 备份产物在**机器之外**可取得（WebDAV/S3/另一台机），不是只留在同机
-- [ ] 完成过一次恢复演练（解开 → 核对数量与哈希 → 记录时间与结果）
-- [ ] 备份脚本无明文凭据；产物加密或至少限权
-- [ ] 备份计划不依赖可能被平台清理的 cron/pm2
-- [ ] 数据库另有逻辑导出（dump），不只依赖卷快照
-
----
-
-## 附：与本项目其他文档的交叉索引
-
-| 主题 | 本文位置 | 其他文档 |
-|---|---|---|
-| Instabox activity-lease 逆向 | 1.1 / 2.1 / T7 / T8 | `REFERENCES.md`（官方 auto-pause 文档） |
-| Manus keep-awake.sock 完整逆向 | 1.1 / 2.6 | `CASE_STUDY_MANUS.md`（完整案例） |
-| Go 二进制逆向工具链 | 4.1 / 4.2 | `COMMUNITY_SOURCES.md` B2/B3/B8/B10 |
-| 甲骨文保活脚本与官方判据 | 1.2 / 2.4 / T9 | `COMMUNITY_SOURCES.md` A11–A19；`REFERENCES.md` §A7（官方） |
-| serv00（官方表态/进程保活/备份） | 1.3 / 2.5 / T6b–T6e | `COMMUNITY_SOURCES.md` A20–A22 |
-| 华为云社区两篇手记（T3 修正） | 1.2 / 2.2 / 2.3 / T12 / T13 | `COMMUNITY_SOURCES.md`（A 区复核附录） |
-| 数据保全与恢复 | **§八** | `REFERENCES.md` §A7.2–A7.4；`COMMUNITY_SOURCES.md` A22 |
-| systemd/cron 持久化写法 | T17 | `REFERENCES.md`（systemd 官方文档） |
-| 逆向工作流主线（§4） | 第四章 | `SKILL.md` §4 |
-
----
-
-> **最后提醒**：保活的目标不是"把脚本写得多漂亮"，而是**让它安静、便宜、长期不用管**
-> （免费容器手记原话）。**安静的保活才是好保活，半夜不吵人的保活才是合格的保活。**
-> 动手之前，先问四个问题：平台看什么信号（官方原文是什么）？我能不能用官方开关？
-> **我的数据备份做了没有？** 我需不需要这个平台？
-> —— 有时候，**换一个不需要保活的平台**就是最好的保活方案。
->
-> **本文档证据分级与复核**：所有条目按 T1–T4 标注并做过 2026-12-01 URL 可达性复核；
-> 修正记录见各条的「核验」与「修正」行（serv00 90 天规则、OCI 阈值、华为云手记等级）。
+> **最后提醒**：保活的目标不是“把脚本写得多漂亮”，而是安静、便宜、可验证、长期不用管。
+> 动手前先问：平台看什么信号？有没有官方开关？有没有硬上限？我会不会违反 TOS？

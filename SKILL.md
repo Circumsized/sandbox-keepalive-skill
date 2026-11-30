@@ -1,17 +1,18 @@
 ---
 name: sandbox-keepalive
-description: Reverse-engineer how sandboxes and free-tier VPS/containers get frozen, suspended or reclaimed (cgroups freeze, idle thresholds, activity leases, control sockets), then diagnose and build keepalive/self-heal inside the unit. Use this skill whenever the user mentions 沙箱被冻结/被回收/掉线/保活/keepalive/anti-freeze, 免费VPS/免费容器/免费云电脑被回收或休眠, Serv00/Oracle Always Free/Instabox/Fly.io/Render 的闲置判定或数据保全, or asks to reverse-engineer a platform's recycle logic or control protocol.
-version: 2.1.0
+description: Reverse-engineer sandbox recycle; build keepalive daemon.
+version: 2.2.0
 author: Hermes Agent
 license: MIT
 metadata:
-  tags: [sandbox, keepalive, reverse-engineering, cgroup, systemd, anti-freeze, free-vps, idle-reclaim]
+  tags: [sandbox, keepalive, reverse-engineering, cgroup, systemd, anti-freeze]
 ---
 
 # Sandbox Keepalive：逆向沙箱回收机制，构建容器内自愈保活
 
-**一句话**：让被平台「闲置即冻结/回收」的沙箱或云桌面，在**没有任何外部查看者**的情况下
-保持 7×24 在线——方法是逆向平台的回收机制，从容器**内部**喂它自己的「保持唤醒」按钮。
+**一句话**：在平台只冻结桌面 cgroup 时，让沙箱在没有外部查看者的情况下持续在线；
+方法是逆向平台回收机制，从容器**内部**喂它自己的「保持唤醒」按钮，并在受保护 cgroup
+之外布置 heartbeat watchdog。整机 suspend 仍需外部 wake，不能由容器内进程自救。
 
 **方法论 / 案例研究声明**：本 skill 主体是**通用方法论**（观察 → 假设 → 探测 → 收敛 →
 部署），适用于任何「用 cgroup 冻结闲置单元 + 暴露内部控制 socket」的平台。
@@ -19,8 +20,8 @@ metadata:
 不是通用结论——换平台时答案不同，循环不变。
 
 配套平台实现（Manus/Cue 案例）：<https://github.com/Circumsized/cue-keepalive>
-深度参考文档：`references/REFERENCES.md` + `references/COMMUNITY_SOURCES.md` +
-`references/STRATEGIES_AND_TUTORIALS.md`（策略分类与各平台教程帖收录）
+深度参考文档：`references/REFERENCES.md`（官方机制）+ `references/COMMUNITY_SOURCES.md`（社区实战）
++ `references/STRATEGIES_AND_TUTORIALS.md`（策略分类、平台判据与代码工件）
 完整逆向 walkthrough：`references/CASE_STUDY_MANUS.md`（真实逆向全过程）
 
 ## When to Use
@@ -29,12 +30,8 @@ metadata:
 
 - 用户说「沙箱被冻结」「被回收」「服务器掉线」「保活」「keepalive」「anti-freeze」，
   或报告其托管沙箱/云桌面进入休眠。
-- 用户问免费 VPS / 免费容器 / 免费云电脑（Serv00、Oracle Always Free、Instabox、
-  免费 PaaS 等）为什么被暂停/回收、闲置怎么判定、数据怎么保全。
 - 用户希望沙箱/容器/云桌面 7×24 在线，而**不保持 viewer 连接**。
 - 需要逆向某个托管平台的内部控制 socket 或回收机制。
-- 需要判断「该用官方开关、外部触发、还是容器内自愈」——先看
-  `references/STRATEGIES_AND_TUTORIALS.md` 的策略选型决策表。
 
 ---
 
@@ -124,7 +121,7 @@ python3 scripts/ka_probe.py
 保活守护进程运行在**它所要保护的那个会被冻结的单元里**。如果平台冻结整个 cgroup，
 守护进程会和它一起被冻结 → 「从容器内保活」听起来逻辑上不可能。
 
-**这就是浪费几小时的陷阱。逃逸口（escape hatch）**：平台几乎总会暴露一个
+**这就是浪费几小时的陷阱。逃逸口（escape hatch）**：平台可能暴露一个
 **内部控制 socket**——在冻结决策触发**之前**用正确的协议和身份喂它一口，
 supervisor 就认为「这个桌面还活跃」，冻结根本不发生。
 你不是在对抗冻结器，你是在按平台**自己的「保持唤醒」按钮**。
@@ -133,7 +130,7 @@ supervisor 就认为「这个桌面还活跃」，冻结根本不发生。
 
 这类任务最大的时间浪费，是推断出「架构上不可能」然后**去辩护这个结论**。
 产生错误结论的机制：冻结器和 daemon 同在一个 cgroup，「daemon 会跟着被冻」
-**感觉**无懈可击——但它只在「平台没有带外控制通路」时才成立，而几乎所有平台都有。
+**感觉**无懈可击——但只有当平台确实没有带外控制通路时才成立；是否存在必须实测。
 
 **下「不可能」结论之前，必须做判定性实验（dispositive test）**：从容器内、
 以要求的对端身份探测候选控制 socket，**观察错误码**。
@@ -156,7 +153,7 @@ OBSERVE（观察）  → HYPOTHESIZE（假设）→ PREDICT（预测）→ TEST�
 ```
 
 1. **观察**：用 `journalctl` 看**真实**的回收事件（是冻结？SIGTERM？还是回收销毁？）。
-2. **假设**：给机制命名（`cgroup.freeze` vs `idle-reclaim` vs `checkpoint-SIGTERM——
+2. **假设**：给机制命名（`cgroup.freeze` vs `idle-reclaim` vs `checkpoint-SIGTERM`；
    三者不同，解法不同，见 §3.2）。
 3. **预测**：若假设成立，信号 X 应该出现在日志 Y 里。
 4. **测试**：读日志 / 探 socket，拿到可证伪的 yes/no。
@@ -181,10 +178,10 @@ OBSERVE（观察）  → HYPOTHESIZE（假设）→ PREDICT（预测）→ TEST�
 │
 └─ 周期性出现 "Sending SIGTERM" / 快照之后你的 daemon 死了
    └─ 机制 C：checkpoint-SIGTERM（平台周期性快照）
-      解法：systemd RestartForceExitStatus=SIGTERM → §4.5
+      解法：systemd `Restart=always` → §4.5
 ```
 
-**A 和 C 经常同时出现**（先快照 SIGTERM，再不活跃就冻结）。A 决定「喂什么」，
+**A 和 C 可能同时出现**（先快照 SIGTERM，再不活跃就冻结）。A 决定「喂什么」，
 C 决定「怎么让 daemon 活着」。
 
 ### 2.5 决策树 B：探测响应的确定性分支映射
@@ -206,65 +203,52 @@ C 决定「怎么让 daemon 活着」。
 保活成败的第一步不是写脚本，而是**搞清平台到底看什么判闲置**。判错了口径，
 脚本写得再漂亮也是白忙（比如平台只看 CPU，你却在刷网络流量）。
 
-| 平台/机制 | 判闲置看什么 | 实测硬参数 | 证据等级（来源） |
+| 平台/机制 | 判闲置看什么 | 实测硬参数 | 来源可信度 |
 |---|---|---|---|
-| **Manus 长时沙箱** | viewer（真实查看者）连接；无 viewer 超阈值即 `cgroup.freeze` | 冻结期约 80 分钟（本项目实测） | T2（本 skill 案例，`CASE_STUDY_MANUS.md`） |
-| **Instabox 免费档** | 三要素**任一**：终端流量 / 公网端口请求 / ≥0.25 核 CPU 负载 | 闲置 30 分钟暂停（`fixedAutoSuspendSeconds:1800`）；单次上限 480 分钟；阶梯冷却 | T2（教程作者实测转述；`activity-lease` 为官方公开接口，见参考文献 §3.2） |
-| **免费容器（某平台，文章未点名）** | 作者观测为「只看 CPU，不看流量」（流量被健康检查/扫描器污染） | 8 小时 `maxRunMinutes=480`、冷却 2–2.25 小时、`409 machine_cooldown`——**均为单一作者、单一环境观测** | T3（华为云社区两篇同作者手记；无法对应任何官方条款，勿当平台级结论） |
-| **甲骨文 OCI Always Free** | 官方原文：**7 天观察期**内 CPU 第 95 百分位 <20%、网络利用率 <20%、内存利用率（仅 A1）<20% **同时成立** | **P95 是第 95 百分位**，不等于「持续 7 天都低于」；官方未公布采样与计算实现 | T1（Oracle 官方 *Always Free Resources* 页）；社区文章多为 T4 二手转述，阈值 10%、「4C24G」与官方存在版本漂移 |
-| **serv00** | 进程/服务会被平台清理（社区多例）；**旧的「90 天不登录封号」与官方表态冲突** | 2025-01-30 官方论坛回复：**不检查账户登录活跃度、也无此计划** | T1（NodeLoc 转述的官方回复）＋ T3（社区进程清理记录） |
-| **Fly.io** | 无需逆向：官方提供自动启停开关 | `auto_stop_machines`（off/stop/suspend）＋ `min_machines_running`（**仅当 stop/suspend 时生效，且仅主区域**）；启动按秒计费，停止/挂起仅计 rootfs | T1（Fly 官方文档） |
-| **Render 免费档** | 官方称闲置休眠；社区用外部定时请求保活 | 「15 分钟无请求休眠」；`/livez` 仅允许 GET 时 HEAD 请求 405，保活静默失效 | T3（单篇个人经验；15 分钟规则本轮未获官方原文，以官网页为准） |
+| **Manus 长时沙箱** | viewer（真实查看者）连接；无 viewer 超阈值即 `cgroup.freeze` | 冻结期约 80 分钟（实测）；不能阻止平台整机 suspend | ★★★（本 skill 逆向实证） |
+| **Instabox 免费档** | 官方 idle 信号：agent 工作、终端/SSH 流量、桌面输入、公网端口请求、CPU 负载；`activity-leases` 只阻止 idle pause | idle 固定 1800s；max-run 每轮从 120min 起，真实使用可延长至最多 480min；租约不计为 max-run 使用；阶梯冷却 5–20 / 60–75 / 120–135min | ★★★（官方文档 + OpenAPI） |
+| **华为云免费容器（社区经验帖）** | 作者自述以 CPU 活动作为闲置代理，并用平台 exec 每 25min 触发一次轻量命令 | 文章未披露具体产品、回收阈值、日志或代码；25min 是作者经验值 | ★（弱实测/方法案例） |
+| **甲骨文 OCI Always Free** | 7 天观察期内 CPU P95、网络、内存（仅 A1）三项均低于 20% 时可能被回收 | CPU P95 <20%；网络 <20%；A1 内存 <20%；当前 Always Free A1 额度为 2 OCPU/12GB | ★★★（官方文档） |
+| **serv00** | 账号层与实例层需分开：Terms §13 写明 90 天未通过 DevilWEB 或 SSH 面板正当登录将自动移除账号且数据不可恢复，但官方论坛管理员称不检查登录活跃度 | 政策口径冲突；证据仅覆盖 Serv00，不能外推 CT8；内部 cron 清理与外部触发有社区实践，稳定性无官方保证 | ★★（官方口径冲突 + 社区源码） |
+| **Fly.io / Render** | 官方配置或外部探测 | Fly：所有机器常驻用 `auto_stop_machines="off"`；`min_machines_running` 仅在 stop/suspend 时生效。Render：15min 无 inbound traffic 休眠；405 是监控方法不匹配，不等于保活必然失效 | ★★★（官方文档） |
 
-> **证据分级（本 skill 全部文档统一使用）**：
-> **T1** = 平台/项目官方原文或官方人员表态；**T2** = 一手实测（有日志/数据/代码，可复现）；
-> **T3** = 一手经验（作者陈述，无对照、平台有时未点名）；**T4** = 二手汇编/转述。
-> 只有 T1/T2 可以直接当前提用；T3/T4 只能当假设来源。
->
-> **平台策略会变**：把上表任何一行当「当前事实」之前，先按 §2.3 的闭环在你自己的环境里
-> 做一次可证伪观察。本表已在 2026-12-01 复核过来源质量，修正记录见
-> `references/STRATEGIES_AND_TUTORIALS.md` 各条目「核验」行。
+> **通用洞察（跨平台迁移）**：不同平台的判定口径不同，可能是计算资源占用、连接活跃、
+> 账号登录或控制面租约。流量可能被健康检查、扫描器、监控探针污染；先确认平台真正看的信号，
+> 再让保活动作对齐该信号。
 
-> **通用洞察（跨平台迁移）**：判定口径通常是**计算资源占用**，不是「有没有人访问」。
-> 流量会骗人（健康检查、扫描器、监控探针都会产生流量但没有一次是真实使用）。
-> 让保活动作对齐平台的回收口径——目标不是「看起来忙」，而是「真的产生一点计算活动」。
+### 2.7 保活策略选型（按“操纵哪个信号”分类）
 
-### 2.7 六大保活策略选型（按「是否需要逆向」和「动作类型」分类）
+不是所有保活都要逆向。先确认平台判定信号，再选择策略；**官方公开 API 与逆向私有接口必须分开标注**。
 
-不是所有保活都要逆向。先判断平台属于哪一类，再选对应策略——**选错策略会封号或白忙**。
-
-| # | 策略派别 | 核心动作 | 适用平台 | 优点 | 致命缺点/坑 |
-|---|---|---|---|---|---|
-| 1 | **真·逆向派** | 挖内部接口/协议续租（activity-lease、keep-awake.sock） | Manus、Instabox | 最优雅、零残留、官方同款通路 | 需逆向能力；接口变更即失效 |
-| 2 | **造负载派** | 周期性模拟 CPU/内存/磁盘/网络活动 | 甲骨文、华为云、通用 VPS | 不碰平台接口，通用性强 | **保活太成功也会触发上限**（Instabox 8h 强制暂停 + 409 `machine_cooldown`）；持续 100% CPU 反触发限制；固定模式会被识别，要加随机延迟 |
-| 3 | **SSH 登录续期派** | 定时 SSH 登录防账号封禁 | serv00（90 天登录规则） | 治本（防的是封号不是进程死） | 只保账号不保进程；需妥善保管凭据 |
-| 4 | **网页保活派** | 外部定时访问 URL → 触发容器内执行命令 | serv00（**当前主流**）、任何有 Web 服务的平台 | Cloudflare Worker 免费稳定、带可视化面板、避免频繁 cron 登录 | 需要容器内有 Web 端点；URL 要带鉴权防滥用 |
-| 5 | **网络层保活** | WireGuard keepalive / NAT 打洞保活 | 自建 VPN、NAT 后服务 | 纯网络层，不涉及平台逻辑 | **不是对平台判定逻辑逆向**，只解决连接存活 |
-| 6 | **官方配置开关** | 改配置/加外部监控 | Fly.io、Render | 零逆向、最稳 | 仅限平台提供开关时 |
+| # | 策略派别 | 核心动作 | 适用平台 | 关键边界 |
+|---|---|---|---|---|
+| 1 | **官方配置派** | 关闭 auto-stop，或购买 always-on | Fly.io、Render 付费档 | 首选；常驻仍可能计费，不存在通用“零成本” |
+| 2 | **接口续租派** | 调用 lease / keep-awake / exec API 续平台状态 | Manus、Instabox | Instabox 的 `activity-leases` 是官方 API；租约不延长 max-run |
+| 3 | **造真实/随机负载派** | 按判据制造 CPU/内存/网络/磁盘活动并随机化、限幅 | OCI、部分容器 | 判据必须对齐；负载不是越高越好；注意成本与 TOS |
+| 4 | **活跃连接保活派** | 维持 WebSocket、长连接、SSH/VNC 或隧道心跳 | Render、Segfault、NAT 场景 | 只解决连接层；平台不看连接信号时无效 |
+| 5 | **外部触发执行派** | 外部 cron/Worker/监控通过 HTTP/SSH 触发重启、扶梯、重建 cron | serv00、会被清理内部进程的平台 | 触发源必须在被冻结/清理单元之外；端点必须鉴权限流 |
+| 6 | **账号登录/签到续期派** | 登录面板、SSH/SFTP 或签到，续账号有效期 | serv00 | 与进程保活是两层；90 天规则存在官方口径冲突 |
 
 **策略选型决策树：**
 
 ```
-平台是否提供官方保活开关（如 Fly.io auto_stop）？
-├─ 是 → 策略 6，直接用，别折腾
-└─ 否 → 平台封的是「账号」还是「进程」？
-   ├─ 封账号（如 serv00 90 天不登录） → 策略 3 SSH 登录续期
-   └─ 冻结/回收「进程/实例」 →
-      ├─ 平台有内部控制接口可逆向（Manus/Instabox） → 策略 1 真·逆向派（最优）
-      ├─ 无接口但能 SSH/Web 访问 → 策略 4 网页保活派（serv00 主流）
-      └─ 只能跑脚本 → 策略 2 造负载派（注意上限+随机化）
+平台是否提供官方 always-on / auto-stop 开关？
+├─ 是 → 官方配置派
+└─ 否 → 平台判的是账号、实例资源，还是连接活跃？
+   ├─ 账号 → 登录/签到续期派
+   ├─ 实例资源 → 有官方/可逆向控制面租约？
+   │   ├─ 有 → 接口续租派
+   │   └─ 无 → 造真实/随机负载派（先确认阈值与硬上限）
+   └─ 连接 → 活跃连接保活派
 ```
 
-> **实测坑位清单（写进决策必读）**：
-> - **GitHub Actions 保活会封 serv00 账号**（linux.do/t/topic/180293 实测：建议停用）。
->   GitHub Actions 在一段时间没推送后会禁用定时 trigger（且不通知）。
-> - **容器内 cron/systemd 保活在 suspend 后全冻结**（Instabox 实测：跑 `while true` 无效，
->   因为 suspend 后 cron/systemd 一起停）→ 要么走外部触发（策略 4），要么走平台 exec（华为云手记）。
-> - **心跳别在容器内装常驻 agent**：为保活引入一个需要保活的东西，逻辑绕晕。
->   平台 exec（华为云）或外部 URL 触发（网页保活）更干净——容器内不留常驻进程。
-> - **频率留余量**：太密浪费 API 配额+可能被判异常；太疏撞回收阈值。
->   25 分钟（华为云）/ 10 分钟（Instabox）/ 4–12 小时（serv00 网页保活）都是实测平衡点。
-> - **平台停机窗口不硬扛**：窗口内调用失败是预期的，不报错不刷屏，等恢复下一轮自然接上。
+> **坑位清单**：
+> - 整机会 suspend 时，内部 cron/systemd 随单元一起暂停；触发源应外置。
+> - 保活请求必须带鉴权与限流；`?release=1` 之类敏感操作不能裸奔。
+> - 频率按 TTL、阈值和硬上限推导，不照抄“10 分钟/25 分钟”等文章经验值。
+> - GitHub Actions 是否导致 serv00 封号缺少可靠证据；可确认的是公开仓库 60 天无任何仓库活动会自动禁用 scheduled workflow。
+> - 405 表示 HTTP 方法不匹配；Render 的 inbound traffic 仍可能已重置闲置计时，不能直接等同于保活失效。
+> - 平台停机窗口内不硬扛；单次失败静默，连续失败才告警。
 
 ---
 
@@ -295,6 +279,10 @@ C 决定「怎么让 daemon 活着」。
         │  │   周期: 解冻→加入cgroup→喂socket   │  │
         │  └───────────────────────────────────┘  │
         │  ┌───────────────────────────────────┐  │
+        │  │ heartbeat watchdog（system.slice） │  │
+        │  │   过期→重启 keeper／resume coordinator │
+        │  └───────────────────────────────────┘  │
+        │  ┌───────────────────────────────────┐  │
         │  │ 你的业务服务（网站/机器人/SSH…）    │  │
         │  └───────────────────────────────────┘  │
         └─────────────────────────────────────────┘
@@ -311,7 +299,7 @@ C 决定「怎么让 daemon 活着」。
 | uptime 是否连续 | 连续 | 重置 | 连续 |
 | 典型日志信号 | `cgroup.freeze=1` / `frozen 1` | OOM / Reclaiming / 容器退出 | `Sending SIGTERM` / 快照 |
 | 容器内可否对抗 | **可**（喂 socket 阻止冻结） | 基本不可 | 可（让 daemon 抗 SIGTERM） |
-| 对应解法 | §4.3–4.5 | §8（降低空闲成本） | §4.5 `RestartForceExitStatus` |
+| 对应解法 | §4.3–4.5 | §8（降低空闲成本） | §4.5 `Restart=always` |
 
 ### 3.3 组件职责表
 
@@ -320,6 +308,7 @@ C 决定「怎么让 daemon 活着」。
 | 控制 socket | 接收「保持活跃」证明 | 平台（operator） |
 | 身份校验 | 确认请求来自桌面自身（SO_PEERCRED + cgroup 正则） | 平台（operator） |
 | 保活 daemon | 周期性地：解冻 → 加入 cgroup → 喂 socket | 你（本 skill 教你构建） |
+| heartbeat watchdog | 在受保护 cgroup 外检查 heartbeat；过期则重启 keeper，必要时 resume coordinator | 你 |
 | systemd unit | 进程死亡/被 SIGTERM 后自动重启 | 你 |
 | 状态文件/日志 | 让「成功」可验证（§0.3） | 你 |
 
@@ -329,6 +318,8 @@ C 决定「怎么让 daemon 活着」。
 2. **协议对**：op 名、字段名、JSON 类型、值范围全部正确（§4.3）。
 3. **身份对**：进程位于平台认可的 cgroup（peer 白名单，§4.4）。
 4. **时序对**：不被自己的冻结动作卡死——先解冻再入组再发送（§4.4 冻结死锁）。
+5. **可恢复**：keeper 卡死时，受保护 cgroup 外的 watchdog 能凭 heartbeat 重启它；
+   否则 daemon 单独冻结会把平台拖入后续整机休眠。
 
 ---
 
@@ -375,7 +366,7 @@ strings -n 4 "$OP" | grep -iE "keep_awake|presence|ttl|freeze|not_a_desktop|out_
 
 - **补充手段**（Go 二进制的符号恢复，详见 references 中 Mandiant/GoReSym 条目）：
   `go version -m "$OP"` 打印模块依赖清单；GoReSym / redress 可恢复
-  pclntab 符号，拿到 `main.*` 函数名与结构体的 JSON tag——**结构体 tag 就是线上协议的字段名**。
+  pclntab 符号，拿到 `main.*` 函数名与结构体的 JSON tag——**tag 是协议字段名的候选，必须探测验证**。
 - **预期输出**：一组候选字符串：op 名、字段名、错误码、可能的 socket 路径、阈值常量。
 - **分支映射**：
   - 找到 `keep_awake|presence` 类 op 名 → 记入 §4.3 的探测载荷。
@@ -405,7 +396,7 @@ python3 scripts/ka_probe.py --discover-only
 - **预期输出**：日志里的回收证据 → 按 §2.4 决策树 A 定性；socket 清单。
 - **分支映射**：
   - 日志出现冻结证据（机制 A）→ §4.3。
-  - 日志只有 SIGTERM/快照（机制 C）→ §4.5 的 unit 必须带 `RestartForceExitStatus=SIGTERM`。
+  - 日志只有 SIGTERM/快照（机制 C）→ §4.5 的 unit 使用 `Restart=always`。
   - 出现回收/OOM（机制 B）→ 按 §8 记录：容器内不可对抗，只降低空闲成本。
 - **失败回退**：journalctl 无权限 → `journalctl --user`；socket 一个都没有 →
   回到 §4.1 从二进制提取路径，或枚举所有进程的 unix socket：
@@ -485,6 +476,7 @@ CGROUP="${KA_CGROUP:-/sys/fs/cgroup/<slice>/<coordinator>@<64hex>.service}"
 INTERVAL="${KA_INTERVAL:-45}"
 TTL="${KA_TTL:-900}"
 LOG="${KA_LOG:-/var/log/ka-daemon.log}"
+HEARTBEAT="${KA_HEARTBEAT:-/var/log/ka-daemon.heartbeat}"
 
 send_op() {  # $1=op  $2=ttl —— 换行分隔 JSON，python3 实现，无外部依赖
   python3 -c 'import socket,sys
@@ -500,13 +492,16 @@ while true; do
   R1=$(send_op keep_awake "$TTL")                   # 3) 刷新活跃时间戳
   R2=$(send_op presence 60)                         # 4) 续租在线租约
   echo "$(date -Is) keep_awake=$R1 presence=$R2" >> "$LOG"
+  if [[ "$R1" == *'"ok":true'* ]] && [[ "$R2" == *'"ok":true'* ]]; then
+    touch "$HEARTBEAT"
+  fi
   sleep "$INTERVAL"                                 # 5) 45s 周期，远早于租约到期
 done
 EOF
 sudo chmod +x /usr/local/bin/ka-daemon.sh
 ```
 
-- **执行 2**（systemd unit；`RestartForceExitStatus=SIGTERM` 是关键，原因见下）：
+- **执行 2**（systemd unit；`Restart=always` 覆盖干净退出与异常退出）：
 
 ```bash
 sudo tee /etc/systemd/system/ka-daemon.service > /dev/null <<'EOF'
@@ -518,7 +513,7 @@ After=network.target
 Type=simple
 ExecStart=/usr/local/bin/ka-daemon.sh
 Restart=always
-RestartForceExitStatus=SIGTERM
+RestartSec=10
 User=root
 
 [Install]
@@ -527,11 +522,20 @@ EOF
 sudo systemctl daemon-reload && sudo systemctl enable --now ka-daemon.service
 ```
 
-- **为什么必须 `RestartForceExitStatus=SIGTERM`**：沙箱平台周期性做 **checkpoint
-  快照**，会给整个 cgroup 发 SIGTERM。而 systemd 的 `Restart=always` 把
-  SIGHUP/SIGINT/SIGTERM/SIGPIPE 视为**体面退出**，不重启——daemon 每次快照后就躺平。
-  `RestartForceExitStatus=SIGTERM` 精确修复这一种死法（详见 references 中
-  systemd.service(5) 与 Restart= 语义条目）。
+- **执行 3（必需）**：在受保护桌面 cgroup 之外部署 heartbeat watchdog。
+  keeper 每次收到 `keep_awake` 与 `presence` 都为 `ok:true` 时才 touch heartbeat；
+  watchdog 放在 `system.slice`，每 30 秒检查一次，超过 120 秒未更新即
+  `systemctl restart ka-daemon.service`。可参考配套仓库的
+  `cue-keepalive-watchdog` 与 `cue-keepalive-watchdog.service`。watchdog 还可恢复
+  `manus-cloud-control`、`tailscaled`、`uu-remote-headless` 等管理/传输进程的
+  inactive/failed 状态；API 超时不应盲目重启，先区分进程死亡与网络抖动。
+- **为什么必须包 timeout**：helper 加入桌面 cgroup 后，平台可能在 thaw 与 send
+  之间重新冻结它，父进程会卡在命令替换里。把 `timeout --kill-after=5s 25s`
+  放在桌面 cgroup 外限制单次等待；watchdog 再处理“进程没死但不再推进”的情况。
+
+- **为什么 `Restart=always` 足够**：systemd 官方语义是无论干净退出还是异常退出都重启，
+  包括进程收到 SIGTERM 后退出。`RestartForceExitStatus=SIGTERM` 在 `Restart=always` 下是冗余的；
+  若改用 `Restart=on-failure`，才需要 Force 列表强制重启 SIGTERM。
 - **周期选择依据**：`keep_awake` 的 TTL 是「一次证明的有效期」（Manus 案例最大 900s），
   平台新鲜度窗口是总阈值（案例 ≈80 min）。周期取两者的小分数（45s）→ 任何单次丢失
   都被下一周期覆盖，且续租远早于过期，无缝。
@@ -539,8 +543,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now ka-daemon.service
   日志出现逐行 `keep_awake={"ok":true,...}`。
 - **分支映射**：
   - 服务起来但日志全 `not_a_desktop` → daemon 没进对 cgroup，回 §4.4。
-  - 服务反复重启 → `journalctl -u ka-daemon.service` 看退出原因；检查 unit 里
-    是否漏了 `RestartForceExitStatus=SIGTERM`（快照后不复活的经典症状）。
+  - 服务反复重启 → `journalctl -u ka-daemon.service` 看退出原因；检查 unit 是否使用
+    `Restart=always`，并确认不是被 `systemctl stop` 主动停止。
   - `expires_at_ms` 不前进 → 请求没被接受，回 §4.3 看响应体。
 - **失败回退**：无 systemd（容器内 PID 1 不是 systemd）→ 用 `nohup` +
   cron `@reboot`，或 `supervisord`；但快照 SIGTERM 场景必须自行为脚本包
@@ -588,7 +592,7 @@ python3 scripts/ka_probe.py
 | op 1 | `keep_awake` → `{"ok":true,"desktop_id":"<64hex>","expires_at_ms":...}` |
 | op 2 | `presence` → `{"ok":true,"accepted":true,"lease_expires_at_ms":...,"user_active_until_ms":...}` |
 | 字段 | `ttl_s`，**JSON 数字**（不是字符串、不是 `ttl`） |
-| 范围 | `1–900`（服务端正则 `^-?(0|[1-9][0-9]*)$` + 范围检查） |
+| 范围 | `1–900`（服务端正则 `^-?(0\|[1-9][0-9]*)$` + 范围检查） |
 | 请求上限 | 1024 字节，超出报 `line too long`；启用 `DisallowUnknownFields`（未知字段报错） |
 | peer 校验 | SO_PEERCRED → `/proc/<pid>/cgroup` 的 `0::` 行，须匹配 `^manus-coordinator@([a-f0-9]{64})\.service$` |
 | 桌面 cgroup | `/sys/fs/cgroup/manus.slice/manus-coordinator@<64hex>.service` |
@@ -623,6 +627,14 @@ python3 scripts/ka_probe.py
 - 端口 45599 是 viewer-proxy / host-call 家族服务，所有路径 404，无保活 API。
 - `MANUS_OPERATOR_LOCAL_API_FD=3` 继承 socket 无监听者、无法经 `/proc/pid/fd`
   重开 → **容器内不可达**，不能用于保活。
+- **整机 suspend 边界**：平台曾让整机休眠 3h46m；`tailscaled` 报
+  `time jump detected (slept 3h46m14s)`。内部 daemon 随 VM 一起暂停，无法自行唤醒；
+  该方案只能防 cgroup idle freeze，防整机休眠必须依赖外部 wake。
+- **keeper 单独冻结可以恢复**：若只是保活 daemon/helper 卡在桌面 cgroup，
+  `system.slice` 中的 heartbeat watchdog 可重启 keeper；不要把所有日志中断都
+  直接归因于整机休眠，先检查其他 system 进程是否仍在推进。
+- **网络抖动不是保活失败**：若 keepalive 持续 `ok:true`、heartbeat 前进，而
+  Tailscale/WebSocket/远端 API 报 timeout/EOF，应排查传输层；不要重启 keeper。
 
 ### 5.5 参考实现
 
@@ -639,7 +651,7 @@ systemd unit + install/uninstall + `docs/MECHANISM.md` 完整逆向记录）。
 |---|---|
 | 输入 | 一个「闲置即冻结/回收」的沙箱或云桌面的 **shell 访问权**（最好 root） |
 | 输出 | ① 回收机制的定性结论（A/B/C）② 控制 socket + 协议事实 ③ 运行中的自愈 daemon ④ 可验证的成功证据 |
-| 不变量 | 全程不改平台文件、不需要外部机器、不留密钥 |
+| 不变量 | 全程不改平台文件、不留密钥；cgroup 冻结可由内部 keeper 对抗，整机 suspend 不可由内部进程对抗 |
 
 ### 6.2 分阶段验收表
 
@@ -650,7 +662,7 @@ systemd unit + install/uninstall + `docs/MECHANISM.md` 完整逆向记录）。
 | P2 观察 | journalctl | 机制定性 | 落到 §3.2 的某一类（A/B/C），有日志证据 |
 | P3 探测 | socket 路径 | 探测记录 | 出现过**非** `not_a_desktop` 的错误码变化，或直接 `ok:true` |
 | P4 身份 | 桌面 cgroup | 身份通过 | 同一进程再探测**不再**出现 `not_a_desktop` |
-| P5 部署 | 协议事实 | systemd 服务 | `is-active=active`；unit 含 `Restart=always` + `RestartForceExitStatus=SIGTERM` |
+| P5 部署 | 协议事实 | systemd 服务 | `is-active=active`；unit 含 `Restart=always`；SIGTERM 后能自动重启 |
 | P6 验证 | 运行中 daemon | 日志/状态 | ≥2 个连续周期 `ok:true`，且 `expires_at_ms`/lease 持续前进；`cgroup.freeze=0` |
 
 ---
@@ -661,31 +673,22 @@ systemd unit + install/uninstall + `docs/MECHANISM.md` 完整逆向记录）。
 
 | 工具/命令 | 用途 | 深度资料（见 references/REFERENCES.md） |
 |---|---|---|
-| `strings` | 从 operator 二进制提取 op/字段/错误码/阈值 | Go 二进制逆向：Mandiant GoReSym、PNF Software |
-| `go version -m` / GoReSym | Go 模块清单 + pclntab 符号恢复（含结构体 JSON tag = 协议字段名） | Google Cloud Blog（Mandiant）、GoReSym |
+| `strings` | 从 operator 二进制提取 op/字段/错误码/阈值 | Go 二进制逆向：Mandiant、Securelist、CUJO |
+| `go version -m` / GoReSym | Go 模块清单 + pclntab 符号恢复（含结构体 JSON tag = 协议字段名） | Mandiant GoReSym、Securelist 类型信息提取 |
 | `journalctl` | 观察真实回收事件（而非假设） | systemd journalctl(1)、systemd.io DEBUGGING |
-| `cgroup.freeze` / `cgroup.procs` / `cgroup.events` | 冻结状态读写与确认 | kernel cgroup-v2 文档、魅族内核团队、LWN freezer v2 |
+| `cgroup.freeze` / `cgroup.procs` / `cgroup.events` | 冻结状态读写与确认 | kernel cgroup-v2 文档、LWN cgroup.kill |
 | `SO_PEERCRED` / `/proc/<pid>/cgroup` | 理解 peer 身份校验机制 | unix(7)、TLPI 示例代码、defense.sh、jbowen.dev |
 | `Restart=` / `RestartForceExitStatus=` | daemon 自愈（抗快照 SIGTERM） | systemd.service(5) |
-| CRIU 文档 | 理解 checkpoint 为何伴随 SIGTERM | criu.org、Red Hat、Kubernetes blog |
+| CRIU 文档 | 理解 checkpoint 为何伴随 SIGTERM | Red Hat checkpoint/restore、Kubernetes forensic checkpointing |
 
-### 7.2 references/ 四份参考文档导读
+### 7.2 references 导读
 
-| 文件 | 回答什么问题 | 收录标准 |
-|---|---|---|
-| `REFERENCES.md` | 「机制是什么、官方怎么设计」 | 官方文档与名家一手资料（kernel/systemd/man7/CRIU/Go 逆向/OCI·Fly 官方页）。**只收具体文档/文章页，不收站点首页或栏目页** |
-| `COMMUNITY_SOURCES.md` | 「一线的人怎么做的、踩了什么坑」 | 社区深度逆向长文、协议还原记录；每条标注本轮实读状态 |
-| `STRATEGIES_AND_TUTORIALS.md` | 「具体怎么落地、平台怎么回收、选哪条路」 | 按平台分类的教程帖 + 6 大策略分类 + 回收判据汇总 + 数据保全；每条含证据等级与核验状态 |
-| `CASE_STUDY_MANUS.md` | 「一次完整的真实逆向长什么样」 | 本项目自有案例（Manus keep-awake.sock 全程记录） |
+- `references/REFERENCES.md`：平台官方规则、内核/systemd/IPC/CRIU/Go 逆向文档；只收具体页面。
+- `references/COMMUNITY_SOURCES.md`：LINUX DO、NodeSeek、V2EX、NodeLoc、HostLoc、华为云社区的具体实战帖；记录证据强弱与冲突。
+- `references/STRATEGIES_AND_TUTORIALS.md`：六类保活策略、平台判据、可运行示例、GitHub 代码工件与避坑清单。
+- `references/CASE_STUDY_MANUS.md`：本项目 Manus/Cue 完整逆向案例。
 
-**references 收录纪律（对所有文件生效）**：
-1. 所有条目必须是**具体、完整、可直接阅读的文章或帖子 URL**——禁止只写域名，
-   禁止博客首页、栏目页、网站导航、搜索结果页；
-2. 每条注明**证据等级**（T1–T4，见 §2.6）与**核验状态**（实读 / 可达未读正文 / 不可读）；
-3. 论坛帖子（linux.do 等有 Cloudflare 盾、微信公众号、需登录的页面）如实标注
-   「需浏览器打开，本机 curl 不可直接读取」，不假装已读；
-4. 平台官方规则一律以官方原文为准，社区文章只作为假设来源；
-   发现社区说法与官方冲突时，在条目里显式记录冲突（本文件已在 serv00/OCI 条目执行）。
+SKILL.md 中所有「详见 references」的指针按主题指向上述文件；平台数值以官方文档优先。
 
 ---
 
@@ -697,7 +700,6 @@ systemd unit + install/uninstall + `docs/MECHANISM.md` 完整逆向记录）。
 | 发送 keep_awake/presence 探测（§4.3） | 🟡 | 改变平台对该桌面活跃度的判断（协议本身的正常用途） |
 | 写 `cgroup.freeze` / `cgroup.procs`（§4.4） | 🟠 | 解冻作用于整个 cgroup，影响同组所有进程的调度时序 |
 | 部署常驻 daemon（§4.5） | 🔴 | 规避平台空闲策略，**可能违反服务条款**；账号受限/封禁风险自担 |
-| 数据保全（备份/导出/恢复演练） | 🟢 | **强烈建议先做**：保活只解决「实例会不会被回收」，不解决「数据能不能拿回来」。备份与恢复演练的优先级高于任何保活动作（做法与来源见 `references/STRATEGIES_AND_TUTORIALS.md` 数据保全章节） |
 
 **合规红线**：
 - 仅用于个人学习研究，或你拥有充分授权的环境。
@@ -715,7 +717,8 @@ systemd unit + install/uninstall + `docs/MECHANISM.md` 完整逆向记录）。
 - [ ] socket 路径 + 精确 JSON 协议 + op 列表已确认 live（§4.3）
 - [ ] peer cgroup 加入成功，身份校验不再返回 `not_a_desktop`（§4.4）
 - [ ] 冻结死锁已处理（先解冻再入组再发送，§4.4）
-- [ ] systemd unit 含 `Restart=always` **且** `RestartForceExitStatus=SIGTERM`（§4.5）
+- [ ] systemd unit 含 `Restart=always`，且进程收到 SIGTERM 后能自动重启（§4.5）
+- [ ] 桌面 cgroup 外 watchdog 已部署；人为停滞 heartbeat 后能重启 keeper（§4.5）
 - [ ] ≥2 个连续周期 `ok:true`，`expires_at_ms`/lease 持续前进（§4.6）
 - [ ] memory 已更新为**修正后**的机制结论（不是错误的第一猜测，§2.3）
 - [ ] 风险与合规已向用户明示（§8）
