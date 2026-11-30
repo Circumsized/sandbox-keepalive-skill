@@ -2,7 +2,7 @@
 name: sandbox-keepalive
 description: Reverse-engineer sandbox recycle; build keepalive daemon.
 version: 2.0.0
-author: hermes
+author: Hermes Agent
 license: MIT
 metadata:
   tags: [sandbox, keepalive, reverse-engineering, cgroup, systemd, anti-freeze]
@@ -19,7 +19,17 @@ metadata:
 不是通用结论——换平台时答案不同，循环不变。
 
 配套平台实现（Manus/Cue 案例）：<https://github.com/Circumsized/cue-keepalive>
-深度参考文档：`references/REFERENCES.md`（本 skill 目录内，按地区分类的真实技术来源）
+深度参考文档：`references/REFERENCES.md` + `references/COMMUNITY_SOURCES.md`
+完整逆向 walkthrough：`references/CASE_STUDY_MANUS.md`（真实逆向全过程）
+
+## When to Use
+
+在以下情况加载本 skill：
+
+- 用户说「沙箱被冻结」「被回收」「服务器掉线」「保活」「keepalive」「anti-freeze」，
+  或报告其托管沙箱/云桌面进入休眠。
+- 用户希望沙箱/容器/云桌面 7×24 在线，而**不保持 viewer 连接**。
+- 需要逆向某个托管平台的内部控制 socket 或回收机制。
 
 ---
 
