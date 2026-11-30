@@ -267,8 +267,10 @@ linux.do/t/topic/180293 明确指出：**之前用 GitHub Actions 部署 serv00 
 **优点**：极低开销（25 秒一个空包）、标准协议、不触碰应用层、不违反 TOS。
 **缺点**：**只保链路不保实例**——链路通着，实例照样可能因为"没 CPU 活动"被回收；
 对"防止平台回收实例"这个目标帮助有限。
-**代表来源**：lemmy.world/post/40916890（VPN 组网反代讨论，其中涉及 WireGuard keepalive
-  维持隧道的场景；注意该帖主体是 VPN 反代组网提问，不是平台回收逻辑逆向）。
+**代表来源**：lemmy.world/post/40916890（**实抓核对：本文是 JS 渲染页，只返回
+  "Enable JavaScript and cookies"，无法抓取正文**；标题显示是"VPN over reverse proxy
+  without docker"，主体是 VPN 反代组网提问，**不是对平台判定逻辑的逆向**，也不是专门的
+  WireGuard keepalive 讨论）。仅作**网络层保活**的代表来源索引，供读者自行核对。
 
 ---
 
@@ -592,8 +594,11 @@ linux.do/t/topic/180293 明确指出：**之前用 GitHub Actions 部署 serv00 
 - **核心内容**：FreeBuf 上的 Linux 持久化技术综述——**systemd service、cron、
   进程守护**等权限维持手段。**注意：这是渗透测试视角的持久化，不是云平台保活**，
   但 systemd/cron 守护进程的写法可以直接借用到保活场景。
-- **技术深度评价**：★★。技术扎实，但**语境是攻击持久化，需自行区分合法保活与恶意持久化**。
-  借用技术写法，不要照搬攻击语境。
+- **技术深度评价**：★★（存疑）。技术扎实，但**语境是攻击持久化，需自行区分合法保活与
+  恶意持久化**。借用技术写法，不要照搬攻击语境。
+- **实抓核对**：**经实抓核对，本文正文抓取失败**——只返回 HTTP 405（"只允许 POST，
+  GET 被拒"）+ traceid，GET 无法获取正文。**技术深度评价存疑**：此前的综述描述
+  在当前页面无法验证，仅作**链接索引**保留，供读者自行核对。
 
 ---
 
@@ -607,14 +612,18 @@ linux.do/t/topic/180293 明确指出：**之前用 GitHub Actions 部署 serv00 
 ### 4.1 二进制逆向工作流（ELF / Go 样本）★★★
 - **URL**：https://taogoldi.github.io/reverse-engineer/about/
 - **核心内容**：完整的二进制逆向工作流——ELF 样本分析、Go 语言样本专项处理。
-  公开的分析对象是 **恶意软件样本**（Chrysalis/Vidar/Mirai/Kaiji/njRAT/DcRAT/Quasar），
-  实际工具链以 **Ghidra 静态分析 + Unicorn 模拟脱壳 + RC4/AES/PBKDF2 配置解密**为主
-  （about 页未明确列 GoReSym）。每条结论都附反编译片段或脚本，方法论可复现。
+  公开的分析对象是 **恶意软件样本**（Chrysalis/Vidar/Mirai/Kaiji/njRAT/Pulsar/Gsb/XWorm/
+  DcRAT/Quasar/Chaos/NanoCore/Pony/Discord RAT 等 15+ 家族），每条结论都附反编译源码、
+  提取配置、检测规则和可下载分析产物。**另含 Flare-On 13 CTF 实战记录**（NeonOutRun/
+  crux/FlareCalc/ThreatInvaders/CatThief 五题）。
 - **如何套用到保活代理逆向**：**注意该站分析对象是恶意软件样本，不是厂商保活代理**；
-  它的价值是**可复用的逆向工作流**（样本获取→脱壳→配置解密→C2/配置恢复），不是现成的保活结论。
-  厂商保活代理通常是 Go/C 写的 ELF 守护进程，套用流程：先用 GoReSym 恢复 Go 符号（若 Go 写），
-  再用 Ghidra 定位心跳/租约相关函数。**工作流与 SKILL.md §4.1 二进制侦察对应。**
-- **技术深度评价**：★★★。工具链完整，方法论可直接落地。
+  它的价值是**可复用的逆向工作流**（样本获取→静态分析→配置解密→C2 协议逆向→
+  检测工程），不是现成的保活结论。厂商保活代理通常是 Go/C 写的 ELF 守护进程，
+  套用流程：先用 GoReSym 恢复 Go 符号（若 Go 写），再用 Ghidra 定位心跳/租约相关函数。
+  **工作流与 SKILL.md §4.1 二进制侦察对应。**
+- **技术深度评价**：★★★。工具链覆盖 IDA Pro/radare2/Ghidra/GoReSym/ILSpy，
+  覆盖 .NET 反编译、原生二进制、Go 恶意软件、检测工程、密码学分析、威胁情报，
+  方法论可直接落地。**该站 Flare-On CTF 记录深度极高，是逆向方法论参考的标杆。**
 
 ### 4.2 Go 二进制符号恢复 ★★★
 - 补充来源见 `COMMUNITY_SOURCES.md` B2/B3/B8/B10（Securelist / CUJO AI / OffSec / 0xdevalias）。
