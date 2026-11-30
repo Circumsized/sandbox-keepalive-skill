@@ -74,6 +74,12 @@ systemctl enable --now <name>.service   # unit MUST have Restart=always + Restar
 
 ## The protocol that worked (Manus)
 
+> This section is the **Manus / Cue case study** — a concrete instance of the
+> general method above. The socket path, op names, ttl range and peer-cgroup
+> regex are platform-specific; the METHOD (observe -> hypothesize -> probe ->
+> converge on the internal socket) is what transfers. On another platform the
+> answers differ but the loop is identical.
+
 Socket: /run/manus-cloud-control/keep-awake.sock  (newline-framed JSON, NOT HTTP)
 
     {"op":"keep_awake","ttl_s":900}   -> {"ok":true,"desktop_id":"...","expires_at_ms":...}
