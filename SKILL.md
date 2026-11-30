@@ -606,6 +606,11 @@ systemd unit + install/uninstall + `docs/MECHANISM.md` 完整逆向记录）。
 Lennart Poettering、systemd 官方 man page、man7/TLPI、CRIU、Mandiant）、
 **中国**（魅族内核团队、博客园 ArnoldLu、CSDN、阿里云）、
 **俄罗斯**（Habr：Red Hat Russia / Selectel / OTUS 的 cgroups 系列）。
+
+**社区实战长文**另见同目录 `references/COMMUNITY_SOURCES.md`：看雪/吾爱/V2EX/NodeSeek
+的协议逆向与云电脑保活实战帖（极域协议逆向、华为光猫 D-Bus 逆向、Go 二进制中文教程、
+unix socket 抓包、天翼云/移动云协议级保活、甲骨文防回收实战）、LWN cgroup.kill、
+Securelist/CUJO 的 Go 类型恢复、Habr 的 Go 逆向与 CRIU 实战——只收 ★★/★★★ 深度长文。
 SKILL.md 中所有「详见 references」的指针都指向该文件对应条目。
 
 ---
