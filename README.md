@@ -29,17 +29,34 @@
 **HCI 交互优化**：开头「5 分钟快速开始」+ 导航表 + 白话术语表 + 风险等级标注
 （🟢🟡🟠🔴）+ 用户可自检的成功信号表。
 
+## v2.1.0：references 证据分级与来源修正
+
+- **新增证据分级（T1–T4）**：官方原文 / 一手实测 / 一手经验 / 二手汇编；SKILL.md §2.6 的
+  平台判据表全部按此重新标注。
+- **修正被高估的结论**：serv00「90 天不登录封号」与官方论坛表态冲突（已改注）；
+  「华为云免费容器 8 小时上限」的两篇文章为同一作者、且未点名平台（降级为 T3）；
+  OCI 阈值改为官方原文（P95 <20%），并标注社区转述的偏差（10%/4C24G）。
+- **URL 复核（2026-12-01）**：全部社区条目逐条 curl 复核可达性与标题，
+  结果与状态（实读 / 可达未读 / 不可读）记录在
+  `references/STRATEGIES_AND_TUTORIALS.md` 与 `COMMUNITY_SOURCES.md` 附录。
+- **新增收录**：NodeLoc「Serv00 90 天续期」「Passenger 进程保活」「segfault 免费机保活」、
+  NodeSeek「serv00 备份」「vps-utility-box」、Fly.io/OCI 官方生命周期与备份文档。
+- **新增章节**：数据保全与恢复（保活不能替代备份）。
+
 ## 目录结构
 
 ```
 sandbox-keepalive-skill/
-├── SKILL.md                      # skill 本体（四层结构 + HCI 快速开始）
-├── README.md                     # 本文件
+├── SKILL.md                                  # skill 本体（四层结构 + HCI 快速开始）
+├── README.md                                 # 本文件
 ├── references/
-│   └── REFERENCES.md             # 专业技术参考（美/中/俄三地 + 知名专业人士）
+│   ├── REFERENCES.md                         # 官方与名家一手资料（含 OCI/Fly 官方生命周期页）
+│   ├── COMMUNITY_SOURCES.md                  # 社区深度逆向长文（含 URL 复核附录）
+│   ├── STRATEGIES_AND_TUTORIALS.md           # 策略分类 + 各平台教程帖 + 数据保全
+│   └── CASE_STUDY_MANUS.md                   # Manus keep-awake.sock 完整逆向案例
 ├── scripts/
-│   └── ka_probe.py               # 控制 socket 探测脚本（JSON 输出，已实测）
-└── LICENSE                       # MIT
+│   └── ka_probe.py                           # 控制 socket 探测脚本（JSON 输出，已实测）
+└── LICENSE                                   # MIT
 ```
 
 ## 五分钟体验
@@ -91,6 +108,12 @@ cp -r . <your-hermes-home>/skills/software-development/sandbox-keepalive/
 ```
 
 之后对 AI 说「沙箱被冻结」「服务器掉线」「保活」「keepalive」等，skill 会自动加载。
+
+## references 收录纪律
+
+所有参考条目必须是**具体、完整、可直接阅读的文章/帖子 URL**：不接受只写域名、
+博客首页、栏目页或网站导航；每条标注证据等级（T1 官方原文 / T2 一手实测 /
+T3 一手经验 / T4 二手汇编）与本轮核验状态（实读 / 可达未读正文 / 不可读）。
 
 ## 免责声明
 

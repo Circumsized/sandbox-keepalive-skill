@@ -1,11 +1,11 @@
 ---
 name: sandbox-keepalive
-description: Reverse-engineer sandbox recycle; build keepalive daemon.
-version: 2.0.0
+description: Reverse-engineer how sandboxes and free-tier VPS/containers get frozen, suspended or reclaimed (cgroups freeze, idle thresholds, activity leases, control sockets), then diagnose and build keepalive/self-heal inside the unit. Use this skill whenever the user mentions 沙箱被冻结/被回收/掉线/保活/keepalive/anti-freeze, 免费VPS/免费容器/免费云电脑被回收或休眠, Serv00/Oracle Always Free/Instabox/Fly.io/Render 的闲置判定或数据保全, or asks to reverse-engineer a platform's recycle logic or control protocol.
+version: 2.1.0
 author: Hermes Agent
 license: MIT
 metadata:
-  tags: [sandbox, keepalive, reverse-engineering, cgroup, systemd, anti-freeze]
+  tags: [sandbox, keepalive, reverse-engineering, cgroup, systemd, anti-freeze, free-vps, idle-reclaim]
 ---
 
 # Sandbox Keepalive：逆向沙箱回收机制，构建容器内自愈保活
@@ -19,7 +19,8 @@ metadata:
 不是通用结论——换平台时答案不同，循环不变。
 
 配套平台实现（Manus/Cue 案例）：<https://github.com/Circumsized/cue-keepalive>
-深度参考文档：`references/REFERENCES.md` + `references/COMMUNITY_SOURCES.md`
+深度参考文档：`references/REFERENCES.md` + `references/COMMUNITY_SOURCES.md` +
+`references/STRATEGIES_AND_TUTORIALS.md`（策略分类与各平台教程帖收录）
 完整逆向 walkthrough：`references/CASE_STUDY_MANUS.md`（真实逆向全过程）
 
 ## When to Use
@@ -28,8 +29,12 @@ metadata:
 
 - 用户说「沙箱被冻结」「被回收」「服务器掉线」「保活」「keepalive」「anti-freeze」，
   或报告其托管沙箱/云桌面进入休眠。
+- 用户问免费 VPS / 免费容器 / 免费云电脑（Serv00、Oracle Always Free、Instabox、
+  免费 PaaS 等）为什么被暂停/回收、闲置怎么判定、数据怎么保全。
 - 用户希望沙箱/容器/云桌面 7×24 在线，而**不保持 viewer 连接**。
 - 需要逆向某个托管平台的内部控制 socket 或回收机制。
+- 需要判断「该用官方开关、外部触发、还是容器内自愈」——先看
+  `references/STRATEGIES_AND_TUTORIALS.md` 的策略选型决策表。
 
 ---
 
@@ -201,14 +206,24 @@ C 决定「怎么让 daemon 活着」。
 保活成败的第一步不是写脚本，而是**搞清平台到底看什么判闲置**。判错了口径，
 脚本写得再漂亮也是白忙（比如平台只看 CPU，你却在刷网络流量）。
 
-| 平台/机制 | 判闲置看什么 | 实测硬参数 | 来源可信度 |
+| 平台/机制 | 判闲置看什么 | 实测硬参数 | 证据等级（来源） |
 |---|---|---|---|
-| **Manus 长时沙箱** | viewer（真实查看者）连接；无 viewer 超阈值即 `cgroup.freeze` | 冻结期约 80 分钟（实测） | ★★★（本 skill 逆向实证） |
-| **Instabox 免费档** | 三要素**任一**：终端流量 / 公网端口请求 / ≥0.25 核 CPU 负载 | 闲置 30 分钟暂停（`fixedAutoSuspendSeconds:1800`，不可改）；单次最长 480 分钟；冷却 2–2.25h | ★★★（逆向 activity-lease） |
-| **华为云免费容器** | **只看 CPU**，不看流量（流量会被健康检查/扫描器/探针污染） | 每 25 分钟一次平台 exec 心跳足够 | ★★★（实测手记） |
-| **甲骨文 OCI Always Free** | 综合计算+网络+内存占用；持续 100% CPU 反触发其他限制 | 回收规则量化；需 CPU+网络双保险+随机延迟 | ★★★（社区量化+卡方检验证伪） |
-| **serv00** | 账号登录活跃度（非进程） | **90 天不登录封号**；进程会被周期性清理 | ★★★（多来源交叉验证） |
-| **Fly.io / Render** | 不用逆向——官方有开关 | Fly: `auto_stop_machines=false`+`min_machines_running=1`；Render: UptimeRobot 发 HEAD（`/livez` 需同时允许 GET+HEAD 否则 405） | ★★★（官方文档） |
+| **Manus 长时沙箱** | viewer（真实查看者）连接；无 viewer 超阈值即 `cgroup.freeze` | 冻结期约 80 分钟（本项目实测） | T2（本 skill 案例，`CASE_STUDY_MANUS.md`） |
+| **Instabox 免费档** | 三要素**任一**：终端流量 / 公网端口请求 / ≥0.25 核 CPU 负载 | 闲置 30 分钟暂停（`fixedAutoSuspendSeconds:1800`）；单次上限 480 分钟；阶梯冷却 | T2（教程作者实测转述；`activity-lease` 为官方公开接口，见参考文献 §3.2） |
+| **免费容器（某平台，文章未点名）** | 作者观测为「只看 CPU，不看流量」（流量被健康检查/扫描器污染） | 8 小时 `maxRunMinutes=480`、冷却 2–2.25 小时、`409 machine_cooldown`——**均为单一作者、单一环境观测** | T3（华为云社区两篇同作者手记；无法对应任何官方条款，勿当平台级结论） |
+| **甲骨文 OCI Always Free** | 官方原文：**7 天观察期**内 CPU 第 95 百分位 <20%、网络利用率 <20%、内存利用率（仅 A1）<20% **同时成立** | **P95 是第 95 百分位**，不等于「持续 7 天都低于」；官方未公布采样与计算实现 | T1（Oracle 官方 *Always Free Resources* 页）；社区文章多为 T4 二手转述，阈值 10%、「4C24G」与官方存在版本漂移 |
+| **serv00** | 进程/服务会被平台清理（社区多例）；**旧的「90 天不登录封号」与官方表态冲突** | 2025-01-30 官方论坛回复：**不检查账户登录活跃度、也无此计划** | T1（NodeLoc 转述的官方回复）＋ T3（社区进程清理记录） |
+| **Fly.io** | 无需逆向：官方提供自动启停开关 | `auto_stop_machines`（off/stop/suspend）＋ `min_machines_running`（**仅当 stop/suspend 时生效，且仅主区域**）；启动按秒计费，停止/挂起仅计 rootfs | T1（Fly 官方文档） |
+| **Render 免费档** | 官方称闲置休眠；社区用外部定时请求保活 | 「15 分钟无请求休眠」；`/livez` 仅允许 GET 时 HEAD 请求 405，保活静默失效 | T3（单篇个人经验；15 分钟规则本轮未获官方原文，以官网页为准） |
+
+> **证据分级（本 skill 全部文档统一使用）**：
+> **T1** = 平台/项目官方原文或官方人员表态；**T2** = 一手实测（有日志/数据/代码，可复现）；
+> **T3** = 一手经验（作者陈述，无对照、平台有时未点名）；**T4** = 二手汇编/转述。
+> 只有 T1/T2 可以直接当前提用；T3/T4 只能当假设来源。
+>
+> **平台策略会变**：把上表任何一行当「当前事实」之前，先按 §2.3 的闭环在你自己的环境里
+> 做一次可证伪观察。本表已在 2026-12-01 复核过来源质量，修正记录见
+> `references/STRATEGIES_AND_TUTORIALS.md` 各条目「核验」行。
 
 > **通用洞察（跨平台迁移）**：判定口径通常是**计算资源占用**，不是「有没有人访问」。
 > 流量会骗人（健康检查、扫描器、监控探针都会产生流量但没有一次是真实使用）。
@@ -654,14 +669,23 @@ systemd unit + install/uninstall + `docs/MECHANISM.md` 完整逆向记录）。
 | `Restart=` / `RestartForceExitStatus=` | daemon 自愈（抗快照 SIGTERM） | systemd.service(5) |
 | CRIU 文档 | 理解 checkpoint 为何伴随 SIGTERM | criu.org、Red Hat、Kubernetes blog |
 
-### 7.2 references/REFERENCES.md 导读
+### 7.2 references/ 四份参考文档导读
 
-完整列表（每条含标题/作者/地区/URL/核心要点/对保活的用处）在本 skill 目录的
-`references/REFERENCES.md`，按地区分组：**美国/国际官方与名家**（kernel 文档、
-Lennart Poettering、systemd 官方 man page、man7/TLPI、CRIU、Mandiant）、
-**中国**（魅族内核团队、博客园 ArnoldLu、CSDN、阿里云）、
-**俄罗斯**（Habr：Red Hat Russia / Selectel / OTUS 的 cgroups 系列）。
-SKILL.md 中所有「详见 references」的指针都指向该文件对应条目。
+| 文件 | 回答什么问题 | 收录标准 |
+|---|---|---|
+| `REFERENCES.md` | 「机制是什么、官方怎么设计」 | 官方文档与名家一手资料（kernel/systemd/man7/CRIU/Go 逆向/OCI·Fly 官方页）。**只收具体文档/文章页，不收站点首页或栏目页** |
+| `COMMUNITY_SOURCES.md` | 「一线的人怎么做的、踩了什么坑」 | 社区深度逆向长文、协议还原记录；每条标注本轮实读状态 |
+| `STRATEGIES_AND_TUTORIALS.md` | 「具体怎么落地、平台怎么回收、选哪条路」 | 按平台分类的教程帖 + 6 大策略分类 + 回收判据汇总 + 数据保全；每条含证据等级与核验状态 |
+| `CASE_STUDY_MANUS.md` | 「一次完整的真实逆向长什么样」 | 本项目自有案例（Manus keep-awake.sock 全程记录） |
+
+**references 收录纪律（对所有文件生效）**：
+1. 所有条目必须是**具体、完整、可直接阅读的文章或帖子 URL**——禁止只写域名，
+   禁止博客首页、栏目页、网站导航、搜索结果页；
+2. 每条注明**证据等级**（T1–T4，见 §2.6）与**核验状态**（实读 / 可达未读正文 / 不可读）；
+3. 论坛帖子（linux.do 等有 Cloudflare 盾、微信公众号、需登录的页面）如实标注
+   「需浏览器打开，本机 curl 不可直接读取」，不假装已读；
+4. 平台官方规则一律以官方原文为准，社区文章只作为假设来源；
+   发现社区说法与官方冲突时，在条目里显式记录冲突（本文件已在 serv00/OCI 条目执行）。
 
 ---
 
@@ -673,6 +697,7 @@ SKILL.md 中所有「详见 references」的指针都指向该文件对应条目
 | 发送 keep_awake/presence 探测（§4.3） | 🟡 | 改变平台对该桌面活跃度的判断（协议本身的正常用途） |
 | 写 `cgroup.freeze` / `cgroup.procs`（§4.4） | 🟠 | 解冻作用于整个 cgroup，影响同组所有进程的调度时序 |
 | 部署常驻 daemon（§4.5） | 🔴 | 规避平台空闲策略，**可能违反服务条款**；账号受限/封禁风险自担 |
+| 数据保全（备份/导出/恢复演练） | 🟢 | **强烈建议先做**：保活只解决「实例会不会被回收」，不解决「数据能不能拿回来」。备份与恢复演练的优先级高于任何保活动作（做法与来源见 `references/STRATEGIES_AND_TUTORIALS.md` 数据保全章节） |
 
 **合规红线**：
 - 仅用于个人学习研究，或你拥有充分授权的环境。

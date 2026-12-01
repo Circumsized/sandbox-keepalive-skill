@@ -6,10 +6,15 @@
 > 「社区里真正做这件事的人是怎么做的、踩了什么坑」。
 >
 > **收录标准**（全部满足才收录）：
-> 1. 真实存在——每条的 URL 都经 web 检索 + 页面抓取双重验证（2026-11-30）；
-> 2. 有深度——带证据链（反汇编/抓包/源码/数据），不是营销页、不是文档首页；
+> 1. 真实存在——每条的 URL 都经 web 检索 + 页面抓取验证（2026-11-30 首轮；2026-12-01 二轮复核，见文末复核附录）；
+> 2. 有深度——带证据链（反汇编/抓包/源码/数据），不是营销页、**不是博客首页/栏目页/网站导航**；
 > 3. 与「沙箱回收逆向 + 容器内保活」技术栈直接相关；
 > 4. 只收 ★★（实战教程）与 ★★★（深度逆向/内核级长文）；★（入门/短问答）弃收。
+>
+> **证据等级（与 SKILL.md §2.6 统一）**：T1 官方原文/官方人员表态 · T2 一手实测（有日志/数据/可复现）·
+> T3 一手经验（无对照、平台有时未点名）· T4 二手汇编。**核验状态**：✅ 本轮实读 ·
+> ⚠️ 可达但正文未读（反爬/需浏览器/Cloudflare 盾）· ❌ 本机不可读。
+> 社区条目（尤其 linux.do，有 Cloudflare 盾）不假装已读——状态如实标注。
 >
 > **分级标准**：
 > - ★★★ = 完整协议/机制还原（含反汇编、抓包对照、字段级证据），或一线维护者/大厂团队的实战长文；
@@ -48,6 +53,12 @@
 | A17 | 腾讯 cloudStudio 保活方案 | grbox · NodeSeek | 中国 | ★★ | https://www.nodeseek.com/post-423500-1 |
 | A18 | Oracle-server-keep-alive-script（服务器资源占用脚本） | spiritLHLS · GitHub | 中国 | ★★ | https://github.com/spiritLHLS/Oracle-server-keep-alive-script |
 | A19 | NeverIdle（资源定期浪费，可用于甲骨文保活） | layou233 · GitHub | 中国 | ★★ | https://github.com/layou233/NeverIdle |
+| A20 | Serv00 到底需不需要 90 天续期？（官方表态，T1） | NodeLoc | 中国 | ★★★ | https://www.nodeloc.com/t/39012 |
+| A21 | 借助 Serv00 的 Phusion Passenger 实现进程保活 | NodeLoc | 中国 | ★★ | https://www.nodeloc.com/t/topic/21641 |
+| A22 | serv00 免费虚拟主机的续期和网站数据备份 | NodeSeek | 中国 | ★★ | https://www.nodeseek.com/post-24720-1 |
+| A23 | segfault 免费机全自动保活教程（SHELL+VNC） | NodeLoc | 中国 | ★★ | https://www.nodeloc.com/t/53676 |
+| A24 | vps-utility-box：防止闲置 VPS 被回收（三维保活） | NodeSeek | 中国 | ★★ | https://www.nodeseek.com/post-665254-1 |
+| A25 | PM2/cron 被杀线索（未达收录标准） | linux.do | 中国 | ★ | https://linux.do/t/topic/179594 |
 | **B. 美国 / 国际** | | | | | |
 | B1 | A "kill" button for control groups | Jonathan Corbet · LWN | 美国 | ★★★ | https://lwn.net/Articles/855049/ |
 | B2 | Extracting type information from Go binaries | Ivan Kwiatkowski · Securelist | 美国/国际 | ★★★ | https://securelist.com/extracting-type-information-from-go-binaries/104715/ |
@@ -61,7 +72,7 @@
 | B10 | Some notes, tools, and techniques for reverse engineering Golang binaries | 0xdevalias（Glenn Grant）· GitHub Gist | 美国/国际 | ★★ | https://gist.github.com/0xdevalias/4e430914124c3fd2c51cb7ac2801acba |
 | **C. 俄罗斯** | | | | | |
 | C1 | Реверс бинарных файлов Golang с использованием GHIDRA. Часть 1 | ap_security · Habr（译自 CUJO） | 俄罗斯 | ★★★ | https://habr.com/ru/articles/758310 |
-| C2 | Как обновить ядро в системе без перезапуска сервисов（CRIU 实战） | avagin（CRIU 维护者）· Virtuozzo × Habr | 俄罗斯 | ★★★ | https://habr.com/ru/companies/virtuozvo/articles/318522 |
+| C2 | Как обновить ядро в системе без перезапуска сервисов（CRIU 实战） | avagin（CRIU 维护者）· Virtuozzo × Habr | 俄罗斯 | ★★★ | https://habr.com/ru/companies/virtuozzo/articles/318522 |
 
 ---
 
@@ -121,7 +132,7 @@
 ### A4. [修正版] 某修仙肉鸽游戏协议逆向分析折腾记录 ★★★
 - 作者/来源：吾爱破解『Android 原创』区（OP 用户名未在抓取内容中确认）
 - 地区：中国
-- URL：<https://www.52pojie.cn/thread-2057659-1-1.html
+- URL：<https://www.52pojie.cn/thread-2057659-1-1.html>
 - 一句话：私有游戏协议的完整还原实战：IL2CPP Dumper + Lua 脚本提取 → 发现硬编码
   AES 密钥 → 线格式不对称（客户端发 `[len:2][protoID:2][AES 密文]`，服务端回
   `[len:4][protoID:2][明文 protobuf]`）→ protobuf schema 重建（含协议 ID 枚举）→
@@ -136,6 +147,7 @@
 - 作者/来源：CSDN 博客（2026-10-18）
 - 地区：中国
 - URL：<https://blog.csdn.net/weixin_30082367/article/details/168383754>
+- 核验：⚠️ 2026-12-01 HTTP 521（站点反爬），正文本轮未读，需浏览器打开。
 - 一句话：radare2 协议逆向全流程长文：rabin2 预分析（-I/-E/-z/-s）→ 字符串 +
   `axt` 交叉引用定位协议函数 → 协议解析函数三特征（缓冲区偏移访问 / 网络 API 调用 /
   循环分支密集）→ 静态优先动态兜底（`db @ imp.recv` 看真实缓冲区）→ 构造报文闭环验证。
@@ -163,7 +175,7 @@
 ### A7. 浅记 Go 语言逆向 ★★★
 - 作者/来源：TLSN · 博客园（2022-05）
 - 地区：中国
-- URL：<https://www.cnblogs.com/lordtianqiyi/articles/16315905.html
+- URL：<https://www.cnblogs.com/lordtianqiyi/articles/16315905.html>
 - 一句话：pclntab/moduledata 结构级中文详解：magic（1.16 前 `0xFFFFFFFB`、之后
   `0xFFFFFFFA`）、header 各字节含义、函数表项（entry + name 偏移）、firstmoduledata
   定位法——包括 `-buildmode=pie -ldflags "-s -w"` 下没有 `.gopclntab` 节时
@@ -224,14 +236,18 @@
 - 作者/来源：TNEXT（技术博客）
 - 地区：中国
 - URL：<https://tnext.org/12686.html>
-- 一句话：汇总 Oracle Always Free 闲置回收规则（7 天窗口；95% 时间 CPU<10%、
-  网络<10%、内存<10%（仅 A1 ARM）即可能被清退）与「强心针」方案：圆周率计算占用、
+- 核验：✅ 2026-12-01 实读（HTTP 200，标题一致）
+- 一句话：汇总 Oracle Always Free 闲置回收规则与「强心针」方案：圆周率计算占用、
   NeverIdle、Oracle-server-keep-alive-script，并讨论触发条件是「与」还是「或」。
+- **⚠ 阈值修正（2026-12-01 复核）**：本文写的「95% 时间 CPU<10%、网络<10%、内存<10%」
+  与 Oracle 官方原文不一致——官方为 **CPU 第 95 百分位 <20%、网络 <20%、内存 <20%（仅 A1）**，
+  7 天观察期；标题「4 核 24G」在当前官方页也对应 2 OCPU/12GB（存在版本漂移）。
+  本条目**降级为 T4（二手汇编）**，规则一律以 `REFERENCES.md` §A7 官方原文为准。
 - 为什么对保活逆向任务有用（具体环节）：
   - **§3.2 机制 B（idle 回收/销毁）的真实规则样本**：平台侧「闲置」的量化定义
-    （阈值 + 时间窗）是设计对抗策略的依据——把利用率稳定在 15–20%：高于 10% 闲置线，
-    低于 100% 滥用警报线。
+    （阈值 + 时间窗）是设计策略的依据——把利用率稳定在高于闲置线的区间。
   - **§8 风险认知**：回收是停止/终止实例的破坏性操作，容器内无法对抗，只能提前规避。
+    本条的长期价值是「社区转述会失真」的活样本：**任何阈值都要回官方原文核一遍**。
 
 ### A12. 继撬动甲骨文龟壳后……避雷及 🐢 保活指南 ★★
 - 作者/来源：goodin · NodeSeek
@@ -294,7 +310,7 @@
 ### A17. 腾讯 cloudStudio 保活方案 ★★
 - 作者/来源：grbox · NodeSeek
 - 地区：中国
-- URL：<https://www.nodeseek.com/post-423500-1
+- URL：<https://www.nodeseek.com/post-423500-1>
 - 一句话：cloudStudio 关掉标签页 10 分钟即回收；方案是在云服务器上用 Docker 跑
   `jlesage/firefox` 云浏览器，持续访问并操作 CloudStudio 页面模拟用户在线，
   只关 VNC 标签不关浏览器窗口。
@@ -326,6 +342,76 @@
   - **最小对抗实现**：参数化占用比例 + 低优先级 + 定时网络浪费，是「打强心针」
     的最小形态；`-cp` 随负载浮动的设计避免与真实业务抢资源（对照 §4.5 周期选择思路：
     任何单次动作都不该影响被保护的业务）。
+
+### A20. Serv00 到底需不需要 90 天续期？（官方表态） ★★★（T1）
+- 作者/来源：NodeLoc 论坛帖（转述 Serv00 官方论坛管理员回复，回复时间 2025-01-30；发帖 2025-03-29）
+- 地区：中国（转述国际官方论坛）
+- URL：<https://www.nodeloc.com/t/39012>
+- 核验：✅ 2026-12-01 实读（HTTP 200，标题一致）
+- 一句话：管理员明确回复「**不检查账户登录活跃度，也无此计划**」，并表示账号上的
+  10 年期限字段未来会移除或替换；帖内另有用户称 S1 账户一年多未登录、网站仍存在。
+- 为什么对保活逆向任务有用（具体环节）：
+  - **直接修正一条广泛流传的旧规则**：把「90 天不登录封号」降级为历史传闻——
+    serv00 的账号层风控应以官方表态为准；保活重点回到**进程/服务层被清理**（A21/A22）。
+  - **§2.2 铁律的又一实证**：社区反复转述的「规则」可能早已失效，动手前先找官方原文。
+
+### A21. 借助 Serv00 的 Phusion Passenger 实现进程保活 ★★（T3）
+- 作者/来源：NodeLoc（2024-09-04）
+- 地区：中国
+- URL：<https://www.nodeloc.com/t/topic/21641>
+- 核验：✅ 2026-12-01 实读（HTTP 200，标题一致）
+- 一句话：文中称官方文档规定「网站 24 小时无请求强制休眠」；作者实测两个进程在无请求
+  的情况下仍存活（**未给出 kill 前后日志、持续时长或休眠/恢复对照**），附进程 PID 检查、
+  失败重启与 HTTP 唤醒代码。
+- 为什么对保活逆向任务有用（具体环节）：
+  - **§1.4 网页保活派的过程记录**：外部 HTTP 请求唤醒 + 容器内检查进程的组合形态；
+  - **证据边界**：官方「24 小时规则」本轮抓取超时未核实、作者验收弱——**单源待证**，
+    只能当假设，不能当 serv00 的确定规则。
+
+### A22. serv00 免费虚拟主机的续期和网站数据备份 ★★（T2/T3）
+- 作者/来源：NodeSeek（post-24720-1；页面显示 1167 days ago）
+- 地区：中国
+- URL：<https://www.nodeseek.com/post-24720-1>
+- 核验：✅ 2026-12-01 实读（HTTP 200，标题一致）
+- 一句话：作者实测：SSH 打包网站目录 + WebDAV 上传「命令可执行，但加入 cron 后不行」；
+  数据库因权限不足无法通过 SSH dump，改用程序自身 autoBackup 定时邮件备份。
+  有完整步骤与代码，**未展示备份完整性检查或实际恢复验收**；脚本含明文凭据写法
+  （此处不转述代码）。
+- 为什么对保活逆向任务有用（具体环节）：
+  - **数据保全章节的实操样本**（见 `STRATEGIES_AND_TUTORIALS.md` 数据保全）；
+  - **反面提醒**：备份写完必须做一次恢复演练——「有备份」和「能恢复」是两件事。
+
+### A23. segfault 免费机全自动保活教程（SHELL+VNC） ★★（T2）
+- 作者/来源：NodeLoc（2025-08-03，61 条回复）
+- 地区：中国
+- URL：<https://www.nodeloc.com/t/53676>
+- 核验：⚠️ 2026-12-01 HTTP 200、关键步骤提取成功（`screen -R vncserver`、`vncserver :0`、`Ctrl+A D`），完整正文未逐段实读
+- 一句话：不碰平台接口的「保持活跃连接」路线——SSH + screen 挂 VNC 会话，
+  始终保持一条活跃连接让平台判定「有人在用」（标题自称全自动保活）。
+- 为什么对保活逆向任务有用（具体环节）：
+  - **§4.3 的 plan B**（与 A17 同派）：当协议逆向走不通时，模拟「会话存在」兜底；
+  - 它同时暴露了判定口径问题：如果平台看的是**计算活动**而非连接存在，这条路无效——
+    上机前先按 §2.6 对齐判据。
+
+### A24. vps-utility-box：防止闲置 VPS 被云厂商回收（脚本发布帖） ★★（T2）
+- 作者/来源：NodeSeek 作者发布帖（post-665254-1；页面显示发布约 2026-03、编辑约 2026-04）
+- 地区：中国
+- URL：<https://www.nodeseek.com/post-665254-1>
+- 核验：✅ 2026-12-01 实读（HTTP 200，标题一致；项目仓库链接见帖内）
+- 一句话：Bash 模块化 VPS 维护工具，明确主打「**三维立体保活：CPU 计算 + 内存占用 +
+  网络下行流量** 三大监控指标」，随机负载、清理物理残留、交互式一键部署。
+- 为什么对保活逆向任务有用（具体环节）：
+  - **造负载派的「三维对齐」实现样本**：不确定平台看哪项指标时，三项同时维持
+    高于是非线之上；与 A18（CPU 配额限幅）/A19（参数化浪费）对照阅读；
+  - 帖内「清理残留/无痕卸载」的工程细节，是对「保活动作要可回滚」的提醒。
+
+### A25. linux.do：PM2 经常被杀、cron 好像也会被删（线索，未达收录标准） ★
+- 作者/来源：linux.do 短帖
+- 地区：中国
+- URL：<https://linux.do/t/topic/179594>
+- 核验：⚠️ 2026-12-01 本机 403（Cloudflare 盾），需浏览器打开；内容为简短陈述
+- 一句话：「PM2 经常被杀、cron 好像也会被删」的社区短陈述，无步骤/日志/对照。
+- 为什么保留：仅作 §2.5「serv00 进程层会被清理」的旁证线索，**不作为独立依据**。
 
 ---
 
@@ -361,7 +447,7 @@
 ### B3. Reverse Engineering Go Binaries with Ghidra ★★★
 - 作者/来源：CUJO AI 威胁情报团队（2020-10，Hacktivity2020 演讲材料）
 - 地区：美国
-- URL：<https://cujo.com/blog/reverse-engineering-go-binaries-with-ghidra/
+- URL：<https://cujo.com/blog/reverse-engineering-go-binaries-with-ghidra/>
 - 一句话：Go 二进制两大难点及 Ghidra 脚本解法：①strip 后函数名丢失（`main.main`
   仍在 `.gopclntab`，go_func.py 三步行恢复，eCh0raix 勒索软件实测）②Go 字符串
   不可识别（无 null 结尾、指针+长度、存成大 string blob，所以 6540 个字符串里
@@ -374,7 +460,7 @@
 ### B4. UNIX Socket Peer Credentials: Bind Local IPC to Kernel-Observed Identity ★★★
 - 作者/来源：nalar.dev 个人技术博客（2026-09）
 - 地区：美国
-- URL：<https://nalar.dev/unix-socket-peer-credentials-bind-local-ipc-to-kernel-observed-identity/
+- URL：<https://nalar.dev/unix-socket-peer-credentials-bind-local-ipc-to-kernel-observed-identity/>
 - 一句话：`SO_PEERCRED`（connect/listen/socketpair 时刻的快照，之后不随对端
    credential 变化）vs `SCM_CREDENTIALS`（消息时刻，`recvmsg` 控制消息链读取，
   内核校验自报值）的精确语义辨析，及「授权整个连接 vs 授权单条消息」的策略差异。
@@ -388,7 +474,7 @@
 - 作者/来源：Jerome Paulos · 个人博客（2024-10，Hacker News 首页 595 分：
   <https://news.ycombinator.com/item?id=42057903>）
 - 地区：美国
-- URL：<https://jero.zone/posts/reverse-engineering-apis
+- URL：<https://jero.zone/posts/reverse-engineering-apis>
 - 一句话： undocumented API 发现方法论长文：GitHub 代码搜索正则（找域名下的
   `.json/.xml` URL）、网络监视器找 fetch/GraphQL 端点、introspection 被关时
   **靠错误消息「纠正 typo」猜字段**、robots.txt、Google 搜 "ASP.NET Web API Help
@@ -402,7 +488,7 @@
 ### B6. Unix Sockets For Auth ★★
 - 作者/来源：mivehind.net 个人博客（2017-05）
 - 地区：美国/国际
-- URL：<https://mivehind.net/2017/05/21/unix-sockets-for-auth/
+- URL：<https://mivehind.net/2017/05/21/unix-sockets-for-auth/>
 - 一句话：SO_PEERCRED 的安全语义与陷阱：凭证在 `connect()` 时设定、之后可被对端
   drop privileges 改变（但不能用来提权）；用 `/proc/<pid>/exe` 做可执行文件过滤
   的陷阱——shebang 脚本的 exe 指向解释器而非脚本。
@@ -414,7 +500,7 @@
 ### B7. Linux kernel hacking – support SO_PEERCRED for local TCP socket connections ★★
 - 作者/来源：daveti · davejingtian.org（2015-10）
 - 地区：美国
-- URL：<https://davejingtian.org/2015/10/06/linux-kernel-hacking-support-so_peercred-for-local-tcp-socket-connections/
+- URL：<https://davejingtian.org/2015/10/06/linux-kernel-hacking-support-so_peercred-for-local-tcp-socket-connections/>
 - 一句话：内核黑客视角拆解 SO_PEERCRED：从 `sock_getsockopt()` 的 `sk->sk_peercred`
   到尝试给本地 TCP 连接实现同样机制（tcp_v4_conn_request → selinux_inet_conn_request
   hook → 撞上 `skb_orphan()` 断链 → 最终给 skb 加字段并在 loopback_xmit 里填 PID），
@@ -428,7 +514,7 @@
 ### B8. Inside GoReSym: how Mandiant recovers symbols from stripped Go binaries ★★
 - 作者/来源：OffSec Blog（2026-10）
 - 地区：美国/国际
-- URL：<https://www.offsecblog.com/2026/10/inside-goresym-how-mandiant-recovers.html
+- URL：<https://www.offsecblog.com/2026/10/inside-goresym-how-mandiant-recovers.html>
 - 一句话：GoReSym 工具解剖：pclntab/moduledata 定位策略、`-t/-d/-p/-strings/-m/-human`
   旗标全解、JSON 输出结构（Version/BuildId/Arch/TabMeta/ModuleMeta/Types/Files/
   Strings/UserFunctions）、版本覆盖边界（pclntab 回溯到 Go 1.2、类型解析 1.5 起、
@@ -452,7 +538,7 @@
 ### B10. Some notes, tools, and techniques for reverse engineering Golang binaries ★★
 - 作者/来源：0xdevalias（Glenn Grant）· GitHub Gist（持续更新的导航型长文）
 - 地区：美国/国际
-- URL：<https://gist.github.com/0xdevalias/4e430914124c3fd2c51cb7ac2801acba
+- URL：<https://gist.github.com/0xdevalias/4e430914124c3fd2c51cb7ac2801acba>
 - 一句话：Go 逆向工具链一站式导航：go-re.tk 家族（GoRE 库 / redress / PyGoRE）、
   GoReSym、IDAGolangHelper、gostringsr2、Binary Ninja 插件、OSIRIS NYU 的
   Go deepdive 系列，每项附说明与链接。
@@ -468,7 +554,7 @@
 - 作者/来源：ap_security · Habr（2023-09，14K 阅读；内容译自 CUJO AI 的
   Ghidra Go 逆向文章，俄语社区讨论载体）
 - 地区：俄罗斯
-- URL：<https://habr.com/ru/articles/758310
+- URL：<https://habr.com/ru/articles/758310>
 - 一句话：俄语区传播最广的 Go 逆向长文：静态链接 Go 二进制体积与函数规模（hello
   world = 1790 个函数，strip 后 Ghidra 只识别 1139 个）、pclntab 结构与
   go_func.py 恢复函数名、Go 字符串 6540 个但搜不到关键词的存储问题、
@@ -482,7 +568,7 @@
 ### C2. Как обновить ядро в системе без перезапуска сервисов（CRIU 实战） ★★★
 - 作者/来源：avagin（Andrei Vagin，CRIU 维护者）· Virtuozzo 企业博客 × Habr（15K 阅读）
 - 地区：俄罗斯
-- URL：<https://habr.com/ru/companies/virtuozvo/articles/318522
+- URL：<https://habr.com/ru/companies/virtuozzo/articles/318522>
 - 一句话：CRIU 一线实战：给跑着 ssh 会话的 VM 换内核而进程无感知——`criu dump`
   整个进程子树（含 tcp/unix socket、文件锁、远端 fd）→ 新内核里 restore；
   连撞 PID 冲突（用 pid namespace 解决）、pty 编号占用（crit 改镜像 JSON）、
@@ -536,6 +622,33 @@
    <https://linux.do/t/topic/3064685>、<https://linux.do/t/topic/3051236>）真实存在，
    但属「一键脚本分享」（★ 级，且针对 120 分钟硬上限的免费沙箱），按标准未收录；
     其英文世界的同类项目（instabox-keepalive）同为脚本级，亦未收录。
+
+---
+
+## 本轮 URL 复核结果（2026-12-01，curl + 标题比对）
+
+> 对文件内全部条目做可达性复核。状态定义：✅ 200 且标题一致 · ⚠️ 200 但正文/标题未能读取
+> （反爬、CF 盾、需 JS/登录）· ❌ 本机不可读（超时/403/000）。
+> 复核不等于「已读全文」——实读状态以各条目「核验」行为准。
+
+| 状态 | URL | 备注 |
+|---|---|---|
+| ✅ | bbs.kanxue.com/thread-293148.htm · thread-293635.htm · thread-293634.htm | 标题核对一致 |
+| ⚠️ | 52pojie.cn/thread-863558-1-1.html | 200 但标题为空（反爬），正文未读 |
+| ⚠️ | 52pojie.cn/thread-2057659-1-1.html | 200 但标题异常（截断） |
+| ⚠️ | blog.csdn.net/weixin_30082367/article/details/168383754 | HTTP 521（站点反爬），本轮不可读 |
+| ✅ | cnblogs.com/tomtellyou/p/16363751.html · lordtianqiyi/articles/16315905.html | 标题一致 |
+| ✅ | v2ex.com 四帖（1228058 / 1152320 / 1034189 / 1061631） | 标题一致 |
+| ✅ | nodeseek 帖（638723 / 693570 / 502404 / 423500 / 24720 / 665254） | 标题一致 |
+| ⚠️ | linux.do 六帖（181957 / 491153 / 165552 / 180293 / 289208 / 179594） | 403 Cloudflare 盾，需浏览器打开 |
+| ✅ | nodeloc.com t/39012 · t/topic/21641 · t/topic/23763/3 · t/53676 | 标题一致 |
+| ✅ | zgcwkj.com/archives/234.html · tbr8.org/?p=9847/ · blog.nbvil.com/blog/serv00playalive | 标题一致 |
+| ⚠️ | freebuf.com/articles/web/488672.html | 200 但标题为空（反爬），正文未读；且属攻击持久化语境 |
+| ✅ | trusts.top Docker Pull/Push · host.laowei8.com/instabox-keepalive-guide.html · tnext.org/12686.html | 标题一致 |
+| ✅ | taogoldi.github.io · frichetten.com · oasis-security.io | 标题一致 |
+| ❌ | lemmy.world/post/40916890 | 本机取不到（000），且为 JS 渲染页 |
+| ⚠️ | mp.weixin.qq.com Instabox 长文 | 200 但返回反爬壳页，正文需微信内打开；链接可能失效，建议存档 |
+| ✅ | bbs.huaweicloud.com/blogs/490088 · .cn/blogs/522722 · .cn/blogs/527063 | 标题一致（内容等级见 STRATEGIES 修正说明） |
 
 ---
 

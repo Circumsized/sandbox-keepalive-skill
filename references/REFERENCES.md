@@ -2,12 +2,19 @@
 
 > **收录标准**：真实存在、有深度、与「沙箱回收逆向 + 容器内保活」技术栈直接相关。
 > 每条含：标题 / 作者·来源 / 地区 / URL / 一句话核心要点 / 对保活任务的用处。
+> **所有条目必须是具体、完整的文档/文章页 URL——不收站点首页、栏目页、网站导航**
+> （2026-12-01 已按此纪律清理 D1/D3/A4.1）。
+>
+> **证据等级（SKILL.md §2.6 统一）**：T1 官方原文 · T2 一手实测 · T3 一手经验 · T4 二手汇编。
+> 本文件以 T1（官方文档）为主。
 >
 > **分地区**：A 美国与国际（官方文档与名家）· B 中国 · C 俄罗斯 · D 知名专业人士
 > （X/Twitter / 开源社区有知名度者的博客）。
 >
-> **检索时间**：2026-11-30，全部 URL 经 web 检索验证存在。如链接失效，用「标题 +
-> 站点名」站内搜索找回。**未收录任何编造链接**；确实没找到高质量来源的方向，
+> **检索时间**：2026-11-30 首轮；**2026-12-01 二轮复核**（逐条 curl 可达性 + 标题比对，
+> 结果汇总见 `COMMUNITY_SOURCES.md` 复核附录；本文件抽核 criu.org / man7 / kernel.org /
+> systemd.io / freedesktop / lwn / habr / Red Hat / K8s / medium 等）。如链接失效，
+> 用「标题 + 站点名」站内搜索找回。**未收录任何编造链接**；确实没找到高质量来源的方向，
 > 见文末「检索覆盖度说明」。
 
 ---
@@ -137,12 +144,12 @@
 
 ### A4. 容器 checkpoint / restore（CRIU）
 
-**A4.1 CRIU — Main Page（官方 wiki）**
+**A4.1 CRIU — Checkpoint/Restore（官方 wiki 主题页）**
 - 作者/来源：CRIU 项目（Virtuozzo 发起，社区维护）
 - 地区：国际（俄裔团队发起，国际托管）
-- URL：<https://criu.org>
+- URL：<https://criu.org/Checkpoint/Restore>
 - 核心要点：CRIU 可以**冻结**运行中的容器/应用并把状态存盘，之后原样恢复；
-  用于实时迁移、快照、远程调试。
+  用于实时迁移、快照、远程调试。（本站首页已按收录纪律移除；主题页 2026-12-01 核验 ✅）
 - 对保活的用处：「checkpoint」到底是什么、为什么平台快照常伴随冻结/SIGTERM 现象。
 
 **A4.2 CRIU — Usage scenarios**
@@ -255,6 +262,57 @@
 
 ---
 
+## A7. 免费层生命周期与数据保全（官方原文，T1）
+
+> 保活之前先读官方规则；数据保全优先于保活本身。本节全部为平台官方文档页
+> （2026-12-01 逐条核验，状态见各条）。
+
+**A7.1 Oracle Cloud Infrastructure Free Tier（官方）**
+- URL：<https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier.htm>
+- 要点：300 美元/30 天试用、试用结束后的回收行为、home region 概念。核验：✅ 2026-12-01。
+- 用处：判断「实例为什么消失」时先区分试用回收 vs 闲置回收（两者机制不同）。
+
+**A7.2 Always Free Resources（官方，含闲置回收条款）**
+- URL：<https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm>
+- 要点（官方原文）：**Idle Compute Instances**——在 **7 天观察期**内，
+  CPU **第 95 百分位** <20%、网络利用率 <20%、内存利用率 <20%（仅 A1）**同时成立**时，
+  Oracle 可将实例视为闲置。P95 是百分位统计，**不等于**「连续 7 天全部低于阈值」；
+  官方未公布采样间隔与计算实现。同页另载：Always Free 块卷 200GB、
+  卷备份最多 5 个（启动卷与块卷合并计算，超出时新建备份会失败）、
+  Object Storage 试用后 20GB/每月 50,000 次 API。
+- 核验：⚠️ 本机 curl 命中 Cloudflare 挑战页（HTTP 200），正文由检索代理实读确认；
+  **以官方页面为准**。
+- 用处：判据对齐的第一手来源。社区文章（T4）普遍把阈值写成 10%、把
+  「同时成立」简化成「持续 7 天都低」——务必用本页校正。
+
+**A7.3 Block Volume Backups（官方）**
+- URL：<https://docs.oracle.com/en-us/iaas/Content/Block/Concepts/blockvolumebackups.htm>
+- 要点：备份加密后区域存储于 Object Storage，可恢复为新卷或覆盖现有卷，
+  **不依赖源卷可用**；增量与全量备份均可恢复到对应时间点。核验：✅ 2026-12-01。
+- 用处：数据保全章节的官方依据（备份 ≠ 保活：实例被回收后，能不能恢复到新卷）。
+
+**A7.4 Boot Volume Backups（官方）**
+- URL：<https://docs.oracle.com/en-us/iaas/Content/Block/Concepts/bootvolumebackups.htm>
+- 要点：启动卷备份是**崩溃一致（crash-consistent）**的时间点快照。核验：✅ 2026-12-01。
+- 用处：评估「恢复后数据一致性」的官方边界（崩溃一致 ≠ 应用一致）。
+
+**A7.5 Fly.io 自动启停（官方）**
+- URL：<https://docs.fly.io/launch/autostop-autostart>
+- 要点：`auto_stop_machines` 可取 `off`/`stop`/`suspend`；`min_machines_running`
+  **仅当 stop/suspend 时生效，且仅主区域**。核验：✅ 2026-12-01。
+- 用处：**「先查官方开关」原则（策略 6）的第一手依据**——Fly.io 不需要逆向或造负载。
+  社区教程（dev.to，T3）对该字段的解释与官方不一致，引用时以本页为准。
+
+**A7.6 Fly.io Machine Suspend / Resume、计费与定价（官方）**
+- URL：<https://docs.fly.io/reference/suspend-resume> ·
+  <https://docs.fly.io/about/billing> · <https://docs.fly.io/about/pricing>
+- 要点：启动中的 Machine 按秒计费；停止/挂起仅计 rootfs（官方定价页列为 $0.15/GB/月）；
+  卷无论机器状态均计费；Free plan 为 $1 免卡额度、绑卡后每月 $5 用量额度，最多 3 台 Machine。
+  核验：✅ 2026-12-01（页面无可见更新日期）。
+- 用处：把「保活」换算成「账单」——对免费层而言，官方开关 + 计费理解比任何脚本都稳。
+
+---
+
 ## B. 中国技术社区
 
 **B1. 进程冻结技术：深入探究 Linux 内核中的 cgroup freezer 子系统**
@@ -340,8 +398,10 @@
 ## D. 知名专业人士（X/Twitter / 开源社区有知名度）
 
 **D1. Lennart Poettering（systemd/PulseAudio 作者，Red Hat）**
-- 博客：<https://0pointer.net/blog/archives.html>（含 A1.5 等全部 cgroup/systemd 文章）
-- 社交：Mastodon @pid_eins@mastodon.social（X/Twitter 同级的系统开发公共讨论场）
+- 代表文章页（不收栏目/归档页）：
+  - <https://0pointer.net/blog/projects/pax-cgroups.html>（cgroup 树行为准则，= A1.5）
+  - <https://systemd.io/CONTROL_GROUP_INTERFACE/>（cgroup v2 单一写者模型，= A1.4）
+- 社交：Mastodon 具体帖 <https://mastodon.social/@pid_eins/115088154755010165>（v258 移除 cgroup v1）
 - 地区：美国/国际
 - 核心要点：cgroup v2 单一写者模型的主要设计者与阐释者；v258 移除 cgroup v1。
 - 对保活的用处：cgroup/systemd 语义的「设计者原话」，比二手资料可靠一个量级。
@@ -353,10 +413,14 @@
 - 对保活的用处：冻结语义的最终裁决者。
 
 **D3. Michael Kerrisk（《The Linux Programming Interface》作者，man7.org）**
-- 站点：<https://man7.org/linux/man-pages/>
+- 代表页面（具体 man page / 示例代码，不收站点导航）：
+  - unix(7)：<https://man7.org/linux/man-pages/man7/unix.7.html>
+  - socket(7)：<https://man7.org/linux/man-pages/man7/socket.7.html>
+  - TLPI 示例源码（SO_PEERCRED/SCM_CREDENTIALS）：<https://man7.org/code/sockets/scm_cred_recv.c.html>
 - 地区：美国/国际
 - 核心要点：Linux man page 的社区黄金参考；TLPI 是 Unix 系统编程标准教材。
 - 对保活的用处：SO_PEERCRED/unix(7) 等每个机制细节的可信出处 + 可运行示例代码。
+  （三页 2026-12-01 核验 ✅）
 
 **D4. Pavel Kolyshkin（CRIU 维护者，Virtuozzo/OpenVZ 核心开发者）**
 - 文章：Oracle in a Docker container checkpoint/restore debug fun
@@ -375,11 +439,18 @@
 
 ## 检索覆盖度说明（如实说明）
 
+- **二轮复核（2026-12-01）**：本文件抽核了 criu.org / man7 / kernel.org / systemd.io /
+  freedesktop / lwn / habr / Red Hat / K8s / medium / mastodon / jbowen / cujo /
+  defense.sh / offsecblog / haind03 / securelist / github docs / gitpod / grpc 等；
+  唯一不可达为 **medium.com（Cloudflare 403）** 与 **nalar.dev（超时）**——两条保留
+  但已在其条目注明；criu.org 首页与 man7 站点导航、0pointer 归档页已按
+  「不收首页/栏目页」纪律替换为具体文章页（A4.1 / D1 / D3）。
 - **已覆盖**：cgroup v2 冻结（内核官方 + LWN + Lennart + 中/俄社区长文）；
-  CRIU/checkpoint（官方 wiki + Red Hat + K8s + CRIU 维护者博客）；
+  CRIU/checkpoint（官方 wiki 主题页 + Red Hat + K8s + CRIU 维护者博客）；
   SO_PEERCRED（man7/TLPI + 两个安全/工程博客 + Go 实现）；
   systemd Restart 语义（官方 man page + systemd.io）；
-  Go 二进制逆向（Mandiant + PNF）；反 idle 实践（AWS/GitHub/Gitpod/gRPC/Red Hat/rig）。
+  Go 二进制逆向（Mandiant + PNF）；反 idle 实践（AWS/GitHub/Gitpod/gRPC/Red Hat/rig）；
+  **免费层官方生命周期与备份（OCI 四页 + Fly.io 四页，本轮新增 A7）**。
 - **地区覆盖**：美国/国际（A、D）、中国（B）、俄罗斯（C）三地均有直接可读的一手来源。
 - **未找到高质量公开来源的方向**（如实说明，不编造）：
   1. 没有找到专门讲「在 Manus/Cue 沙箱内做 keepalive」的第三方公开文章——
@@ -389,7 +460,9 @@
      Twitter/X 相关内容以短帖为主，深度资料实际沉淀在上述个人博客与 Habr。
   3. CRIU 作者 Alexey I. Kuznetsov 是 Virtuozzo 内核网络专家，但未检索到其
      个人名下与「保活」直接相关的公开长文；CRIU 的可信一手来源以 criu.org 官方
-     wiki 与 Pavel Kolyshkin（D4）的文章替代，特此说明。
+     wiki 主题页与 Pavel Kolyshkin（D4）的文章替代，特此说明。
+  4. **Render 免费档的官方休眠规则**：本轮未取得官方原文（社区单篇经验为 T3）；
+     如需引用 15 分钟规则与 HEAD/GET 405 坑，请先核对 Render 官方文档页。
 
 ## 如何自行刷新本列表（检索关键词）
 
