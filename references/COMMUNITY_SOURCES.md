@@ -231,6 +231,25 @@
 - URL: <https://www.v2ex.com/t/1228058>
 - 核心：桌面客户端私有协议、protobuf、登录包重放与最小客户端实现。
 
+## F. 扩展索引（继承自远端来源库，未作为本次故障结论证据）
+
+> 以下均为具体文章/仓库页面，无首页；本次未逐条重读，引用前需按收录规则复核。
+
+- 极域 V6.0 连续投屏与远程操控协议逆向：<https://bbs.kanxue.com/thread-293148.htm>
+- 华为光猫 HN8145X6N D-Bus/OverlayFS 逆向：<https://bbs.kanxue.com/thread-293635.htm>
+- Go 语言程序逆向教程：<https://www.52pojie.cn/thread-863558-1-1.html>
+- Habr：使用 Ghidra 逆向 Go 二进制：<https://habr.com/ru/articles/758310>
+- Habr：CRIU 实战与内核热升级：<https://habr.com/ru/companies/virtuozzo/articles/318522>
+- LWN：freezer for cgroup v2：<https://lwn.net/Articles/775462/>
+- Lennart Poettering：cgroup 树行为准则：<https://0pointer.net/blog/projects/pax-cgroups.html>
+- NodeLoc：Serv00 90 天续期官方表态：<https://www.nodeloc.com/t/39012>
+- NodeLoc：Serv00 Passenger 进程保活：<https://www.nodeloc.com/t/topic/21641>
+- NodeSeek：Serv00 续期与数据备份：<https://www.nodeseek.com/post-24720-1>
+- NodeSeek：vps-utility-box 三维保活：<https://www.nodeseek.com/post-665254-1>
+- 天翼云电脑协议级保活：<https://github.com/leleji/CtYun>
+- NodeSeek：腾讯 cloudStudio 保活：<https://www.nodeseek.com/post-423500-1>
+- V2EX：天翼云电脑后台保活：<https://www.v2ex.com/t/1061631>
+
 ---
 
 ## 收录与更新规则

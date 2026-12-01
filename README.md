@@ -43,6 +43,14 @@
   NodeSeek「serv00 备份」「vps-utility-box」、Fly.io/OCI 官方生命周期与备份文档。
 - **新增章节**：数据保全与恢复（保活不能替代备份）。
 
+## v2.2.0：keeper 冻结、整机 suspend 与传输抖动分层
+
+- 新增桌面 cgroup 外 heartbeat watchdog：keeper 卡死/被单独冻结时可自动恢复。
+- helper 增加 `timeout`，避免父进程卡在命令替换。
+- 纠正 systemd 语义：`Restart=always` 已覆盖 SIGTERM，`RestartForceExitStatus` 在该模式下冗余。
+- 新增事故复盘：`cue-keepalive/docs/INCIDENT_2026-12-01.md`。
+- 明确边界：keeper 冻结可自救；整机 suspend 需外部 wake；API timeout/EOF 属于传输层。
+
 ## 目录结构
 
 ```
@@ -95,9 +103,9 @@ skill 教给 AI 的是一套**思维方式和工作流**，而不是硬编码的
 
 - **冻结死锁**：桌面 cgroup 已冻结时，把自己的进程写进 `cgroup.procs` 会**立刻被冻住**、
   根本发不出请求 → 每个周期必须**先解冻**
-- **checkpoint SIGTERM**：沙箱周期性做快照会给整个 cgroup 发 SIGTERM，而
-  `Restart=always` **不把 SIGTERM 当失败** → 守护进程每次快照后就躺平。
-  解法：`RestartForceExitStatus=SIGTERM`
+- **checkpoint SIGTERM**：沙箱周期性做快照会给整个 cgroup 发 SIGTERM；systemd 的
+  `Restart=always` 对干净退出和异常退出都会重启，无需 `RestartForceExitStatus=SIGTERM`。
+  真正需要额外 watchdog 的场景是“进程没死但被冻结/卡住”，此时服务仍显示 active。
 
 ## 安装为 Hermes skill
 
